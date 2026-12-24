@@ -1,54 +1,69 @@
 # JMO
 
-A pixel-art robot that lives on your desktop (Windows and Linux).
+A pixel-art robot that lives on your desktop and helps with your day: notes, tasks, alarms, focus
+sessions and a chat that can do all of it for you. It runs on Windows and Linux, and the AI runs
+on your own computer.
 
+![The robot sets an alarm, ticks off a task and shows its outfits](docs/jmo.gif)
+
+## What it does
+
+- **Chat that acts.** `remind me at 5 to call mom`, `what's left today?`, `open blender`,
+  `find my invoices folder`. It asks before it deletes anything.
+- **Notes, tasks, alarms and focus sessions**, which also work without any AI.
+- **Memory** of what you tell it about yourself. You can read, change and delete all of it.
+- **A daily briefing**, water and stretch reminders, and quiet hours.
+- **A robot of your own.** You pick its name, colors and style. It becomes your friend as you
+  finish things, and learns tricks and gets outfits.
+- **Private.** Your data stays on your computer, with a backup every day.
+
+## Install
+
+You need Python 3.12 or newer.
+
+    git clone <this repository>
+    cd JMO
     python -m venv .venv
-    .venv/Scripts/python -m pip install -e ".[dev]"    # Linux: .venv/bin/python
+    .venv/Scripts/python -m pip install -e .    # Linux: .venv/bin/python
     .venv/Scripts/python -m jmo
 
-On first launch you name your robot and choose its colors and style. Change them any time
-under **Settings**.
+For the chat, install [LM Studio](https://lmstudio.ai) or [Ollama](https://ollama.com). Then open
+**Settings > Chat model** in JMO, choose which of the two to use, and pick a model you have or
+install one from the list. JMO starts the app by itself when it is on the same computer. It is
+tested most with Gemma 4 12B, which wants a graphics card with about 10 GB of memory; the list has
+smaller models too, but they make more mistakes.
 
-Touch the top middle of the screen, or double-click the robot, and type: `remind me at 5 to call
-mom`, `what's left today?`, `open blender`, `find my invoices folder`. The answer unfolds below.
-Type `/` to see
-every command, such as `/new`, `/chats` or `/open blender`. The button beside the box opens your
-chat, tasks, notes, alarms and settings. `note: ...`, `task: ...`
-and `focus 25` are instant. Without a chat model the box still adds tasks, notes and alarms.
+## Use
 
-The chat model runs on your own computer, in [LM Studio](https://lmstudio.ai) or
-[Ollama](https://ollama.com). Choose the app under **Settings > Chat model**, then use a model you
-have or install one from there. JMO starts the app by itself if it is on this PC; that can be
-turned off on the same page.
+Touch the top middle of the screen, double-click the robot, or press **Ctrl+Alt+J**, and type. The
+answer unfolds below.
 
-**Settings** can also add JMO to the Start menu and desktop.
+| Type | To |
+|---|---|
+| `note: ...`, `task: ...`, `focus 25` | do it at once, without the AI |
+| `/` | see every command, such as `/new`, `/chats`, `/today` or `/open blender` |
+| hold Space in the empty box | talk instead (see below) |
 
-Press **Ctrl+Alt+J** anywhere to open the box ready to type, and again to close it. Change it under
-**Settings**. Wayland doesn't allow this: bind a key to `jmo --toggle` in your desktop's keyboard
-settings instead.
+Click the robot to pet it, drag it to move it, right-click for a short menu. The button beside the
+box opens your chat, tasks, notes, alarms and settings.
 
-To talk instead of typing, install the extra with `pip install -e ".[voice]"`, turn on **Voice** in
-Settings (a 60 MB download) and hold Space in the empty box. Speech is turned into text on your own
-processor; the sound never leaves the PC and is never saved.
+- **Alarms** ring only while JMO is running. Ones you missed are reported afterwards. Click the
+  robot to snooze.
+- **Backups** are made once a day and before an update. Go back to one under
+  **Settings > Backups**.
+- **Settings** can also add JMO to the Start menu and desktop, start it when you log in, and change
+  the shortcut. On Wayland, bind a key to `jmo --toggle` in your desktop's keyboard settings.
+- **Voice** is an optional extra: `pip install -e ".[voice]"`, then turn it on in Settings (a 60 MB
+  download). Speech becomes text on your own processor and is never saved.
 
-Click to pet, drag to move, right-click for the short menu.
+## Develop
 
-Once a day, when you first sit down after 6:00, the robot tells you what is due, which alarms are
-coming and what you finished yesterday. `/today` shows it again; turn it off under **Settings**.
+    .venv/Scripts/python -m pip install -e ".[dev]"
 
-Alarms ring only while JMO is running;
-ones missed while the PC was asleep or JMO was closed are reported afterwards. Click the robot
-to snooze.
-
-JMO backs up your notes, tasks, alarms, chats and settings once a day, and before an update. Go
-back to one under **Settings > Backups**; it is put back the next time JMO starts.
-
-You and the robot become friends as you finish tasks and focus sessions. Each level unlocks a
-small outfit or a new trick; see **Change name, colors and style** in the settings.
-
-- Redraw the sprites: `python tools/make_sprites.py`
-- Score a chat model: `python tools/score_model.py` (`--app ollama` for Ollama)
+- Run the tests: `python -m pytest`, or on Ubuntu `bash tools/test_linux.sh`
 - Build a standalone app in `dist/JMO`: `python tools/build_app.py`
-- Run the tests: `python -m pytest`
+- Score a chat model: `python tools/score_model.py` (`--app ollama` for Ollama)
+- Redraw the sprites: `python tools/make_sprites.py`, and the picture above:
+  `python tools/make_gif.py`
 - Custom skin: a folder with `skin.json` and its sheet; start with `python -m jmo --skin <folder>`.
-  Optional outfits are see-through sheets with the same layout, listed under `outfits`
+  Optional outfits are see-through sheets with the same layout, listed under `outfits`.
