@@ -70,6 +70,30 @@ MIGRATIONS: list[tuple[str, ...]] = [
         "CREATE INDEX messages_chat ON messages(chat_id)",
         "DELETE FROM meta WHERE key = 'chat_summary'",
     ),
+    (  # friendship: every finished task and focus session is written down once, by triggers
+        """CREATE TABLE friendship (
+            id INTEGER PRIMARY KEY CHECK (id = 1), points INTEGER NOT NULL,
+            level INTEGER NOT NULL)""",  # the last level that was celebrated
+        # points is NULL until counted. ref has the creation time because ids are used again.
+        """CREATE TABLE friendship_log (
+            id INTEGER PRIMARY KEY, what TEXT NOT NULL, ref TEXT NOT NULL, at TEXT NOT NULL,
+            seconds REAL, points INTEGER, UNIQUE (what, ref))""",
+        "CREATE INDEX friendship_log_at ON friendship_log(at)",
+        "CREATE INDEX friendship_log_new ON friendship_log(id) WHERE points IS NULL",
+        """INSERT INTO friendship_log (what, ref, at, points)
+            SELECT 'task', id || ' ' || created_at, completed_at, 0 FROM tasks
+            WHERE completed_at IS NOT NULL""",
+        """INSERT INTO friendship SELECT 1, min(150, 5 * (
+            (SELECT count(*) FROM friendship_log)
+            + (SELECT count(*) FROM focus_sessions WHERE seconds >= 300))), 1""",
+        """CREATE TRIGGER friendship_task AFTER UPDATE OF completed_at ON tasks
+            WHEN NEW.completed_at IS NOT NULL AND OLD.completed_at IS NULL BEGIN
+            INSERT OR IGNORE INTO friendship_log (what, ref, at)
+            VALUES ('task', NEW.id || ' ' || NEW.created_at, NEW.completed_at); END""",
+        """CREATE TRIGGER friendship_focus AFTER INSERT ON focus_sessions BEGIN
+            INSERT OR IGNORE INTO friendship_log (what, ref, at, seconds)
+            VALUES ('focus', NEW.id || ' ' || NEW.ended_at, NEW.ended_at, NEW.seconds); END""",
+    ),
 ]
 
 

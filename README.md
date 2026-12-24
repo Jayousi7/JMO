@@ -22,8 +22,12 @@ Alarms ring only while JMO is running;
 ones missed while the PC was asleep or JMO was closed are reported afterwards. Click the robot
 to snooze.
 
+You and the robot become friends as you finish tasks and focus sessions. Each level unlocks a
+small outfit or a new trick; see **Change name, colors and style** in the settings.
+
 - Redraw the sprites: `python tools/make_sprites.py`
 - Score a chat model running in LM Studio: `python tools/score_model.py`
 - Build a standalone app in `dist/JMO`: `python tools/build_app.py`
 - Run the tests: `python -m pytest`
-- Custom skin: a folder with `skin.json` and its sheet; start with `python -m jmo --skin <folder>`
+- Custom skin: a folder with `skin.json` and its sheet; start with `python -m jmo --skin <folder>`.
+  Optional outfits are see-through sheets with the same layout, listed under `outfits`

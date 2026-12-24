@@ -22,6 +22,7 @@ class PetWindow(QWidget):
     menu_requested = Signal(QPoint)
     snooze_requested = Signal()  # clicked while an alarm rings
     open_requested = Signal()  # double-clicked
+    petted = Signal()
     drawn = Signal()  # a new animation frame, also while hidden
     changed = Signal()  # position or size is worth saving
 
@@ -96,6 +97,11 @@ class PetWindow(QWidget):
         self.behavior.touch(self.clock())
         self.behavior.play(state, self.clock(), seconds)
 
+    def set_tricks(self, names: list[str]) -> None:
+        """Animations to play now and then when idle, two rounds each."""
+        known = {n: self.skin.states[n] for n in names if n in self.skin.states}
+        self.behavior.tricks = {n: 2 * len(a.frames) * a.ms / 1000 for n, a in known.items()}
+
     def set_ringing(self, on: bool) -> None:
         self.ringing = on
         self.play("alarm" if on else "idle", None)
@@ -104,6 +110,7 @@ class PetWindow(QWidget):
         if self.ringing:
             self.snooze_requested.emit()
             return
+        self.petted.emit()
         mood = self.behavior.pet(self.clock())
         self.say(random.choice(LINES[mood]))
 
@@ -112,7 +119,7 @@ class PetWindow(QWidget):
         now, b = self.clock(), self.behavior
         if not self.dragging:
             was = b.state
-            b.tick(now, self.settings.wander and not self.quiet)
+            b.tick(now, self.settings.wander and not self.quiet, self.quiet)
             if b.state == "roll":
                 if self.isVisible():  # in the bar it rolls on the spot
                     self._roll()
