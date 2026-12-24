@@ -7,12 +7,15 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QLockFile
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from jmo.agent.lmstudio_client import DEFAULT_URL, LMStudioClient
 from jmo.db import connect
 from jmo.platform.desktop import data_dir, prepare_environment
+from jmo.platform.presence import Presence
 from jmo.services.alarms import AlarmsService
+from jmo.services.briefing import BriefingService
 from jmo.services.care import CareService
 from jmo.services.computer import Computer
 from jmo.services.focus import FocusService
@@ -157,7 +160,8 @@ def main() -> int:
                            on_bar=lambda on: desk.window.set_hover(on),
                            on_look=lambda: restyle(), chat=chat,
                            on_memory=lambda: desk.open("Memory"))},
-                computer=computer, worker=find_worker, hover=settings.top_bar)
+                computer=computer, worker=find_worker, hover=settings.top_bar,
+                briefing=BriefingService(conn, settings, *core[1:], now, Presence(QCursor.pos).idle))
     app.styleHints().colorSchemeChanged.connect(lambda _: desk.apply_theme())
     menu = build_menu(pet, desk, app.quit)
     pet.menu_requested.connect(menu.popup)

@@ -18,6 +18,9 @@ and `focus 25` are instant. Without LM Studio the box still adds tasks, notes an
 
 Click to pet, drag to move, right-click for the short menu.
 
+Once a day, when you first sit down after 6:00, the robot tells you what is due, which alarms are
+coming and what you finished yesterday. `/today` shows it again; turn it off under **Settings**.
+
 Alarms ring only while JMO is running;
 ones missed while the PC was asleep or JMO was closed are reported afterwards. Click the robot
 to snooze.

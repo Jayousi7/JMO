@@ -56,6 +56,7 @@ class SettingsPage(Page):
         form.addRow("LM Studio address", self.ai_url)
         self.wander = QCheckBox("Let the robot roll around")
         self.top_bar = QCheckBox("Slide this bar down when I touch the top of the screen")
+        self.briefing = QCheckBox("Tell me what today holds, once a day")
         self.size_box, self.mood_box = QComboBox(), QComboBox()
         self.size_box.addItems(SIZES)
         self.theme_box = QComboBox()
@@ -75,7 +76,7 @@ class SettingsPage(Page):
             form.insertRow(0, "Robot size", self.size_box)
         if on_memory:
             lines.addWidget(button("What I remember about you...", on_memory))
-        for box in (self.wander, self.top_bar, self.autostart):
+        for box in (self.wander, self.top_bar, self.briefing, self.autostart):
             lines.addWidget(box)
         lines.addLayout(form)
         lines.addStretch()
@@ -97,6 +98,7 @@ class SettingsPage(Page):
         self.wander.setChecked(s.wander)
         self.theme_box.setCurrentText(next(k for k, v in LOOKS.items() if v == s.theme))
         self.top_bar.setChecked(s.top_bar)
+        self.briefing.setChecked(s.briefing)
         self.size_box.setCurrentText(next(k for k, v in SIZES.items() if v == s.scale))
         self.water.setValue(s.water_minutes)
         self.stretch.setValue(s.stretch_minutes)
@@ -124,6 +126,7 @@ class SettingsPage(Page):
             s.theme = LOOKS[self.theme_box.currentText()]
             self.on_look()
         s.wander, s.top_bar = self.wander.isChecked(), self.top_bar.isChecked()
+        s.briefing = self.briefing.isChecked()
         self.on_bar(s.top_bar)
         if self.pet and s.scale != SIZES[self.size_box.currentText()]:
             self.pet.set_scale(SIZES[self.size_box.currentText()])

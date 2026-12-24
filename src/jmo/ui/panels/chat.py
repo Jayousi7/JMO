@@ -151,6 +151,13 @@ class ChatPage(Page):
         self.reacted.emit("thinking", "")
         return True
 
+    def note(self, text: str) -> bool:
+        """Show something from the robot itself. It is not saved, so the model never sees it."""
+        if self.brain.busy:
+            return False  # it would end up in the middle of the answer
+        self.log.add("theirs", text)
+        return True
+
     def stop(self) -> None:
         self._answer(False)
         self.brain.stop()

@@ -10,6 +10,7 @@ from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from jmo.platform.desktop import fullscreen_app
 from jmo.services.care import LINES
 from jmo.services.quick import Quick, parse
+from jmo.ui.briefer import Briefer
 from jmo.ui.commands import BY_NAME, CommandsPage, split
 from jmo.ui.panels import friendly
 from jmo.ui.panels.alarms import AlarmsPage
@@ -27,11 +28,12 @@ INSTANT = re.compile(r"\s*(?:(?:note|task|todo)\s*:|focus(?: \d+)?(?: ?min(?:ute
 class Desk(QObject):
     def __init__(self, pet, notes, tasks, alarms, focus, now, folder: Path, chime=None,
                  extra=None, care=None, hover=True,
-                 computer=None, worker=None):
+                 computer=None, worker=None, briefing=None):
         super().__init__()
         self.pet, self.alarms, self.focus, self.now = pet, alarms, focus, now
         self.chime = chime or Chime(folder)
         self.care, self.computer, self.worker = care, computer, worker
+        self.briefer = Briefer(self, briefing) if briefing else None
         self.status_hold = 0  # seconds to leave a message in the bar
         self.notify = lambda title, text: None
         self.ringing: dict[int, str] = {}
@@ -170,6 +172,8 @@ class Desk(QObject):
             self._open_or_find(Quick(name, rest))
         elif name == "focus":
             self._focus_command(rest)
+        elif name == "today" and self.briefer:
+            self.briefer.show_now()
         elif name in ("tasks", "notes", "alarms", "memory", "settings"):
             self.open(name.capitalize())
         elif self.chat and name == "new":
@@ -340,10 +344,13 @@ class Desk(QObject):
         if due:
             self.pages["Alarms"].refresh()
         if self.care:
-            kind = self.care.check(busy=bool(self.ringing) or self.pet.quiet)
+            reading = bool(self.briefer and self.briefer.hold)
+            kind = self.care.check(busy=bool(self.ringing) or self.pet.quiet or reading)
             if kind:
                 self._tell("sleep" if kind == "bedtime" else "happy", LINES[kind], 10000)
         self.window.set_blocked(fullscreen_app())
+        if self.briefer:
+            self.briefer.tick()
         if self.window.opened:
             if self.status_hold:
                 self.status_hold -= 1

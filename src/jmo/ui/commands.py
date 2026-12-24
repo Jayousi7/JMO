@@ -25,6 +25,7 @@ COMMANDS = [
     Command("note", "Save a note", "text", True),
     Command("alarm", "Set an alarm", "7:30 weekdays swim", True),
     Command("focus", "Start a focus session, or stop it", "25 | stop"),
+    Command("today", "What today holds"),
     Command("tasks", "Show your tasks"),
     Command("notes", "Show your notes"),
     Command("alarms", "Show your alarms"),

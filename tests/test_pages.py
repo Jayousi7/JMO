@@ -138,13 +138,14 @@ def test_settings_page(world, qtbot):
     page = SettingsPage(world.settings, world.save, world.client, startup)
     qtbot.addWidget(page)
     page.water.setValue(0)
+    page.briefing.setChecked(False)
     page.autostart.setChecked(True)
     page.ai_url.setText("bad")
     page.save()
     assert page.error.text() and not state.on and world.settings.water_minutes == 60
     page.ai_url.setText("127.0.0.1:5555")
     page.save()
-    assert state.on and world.settings.water_minutes == 0
+    assert state.on and world.settings.water_minutes == 0 and not world.settings.briefing
     assert world.client.url == world.settings.ai_url == "127.0.0.1:5555"
 
 
