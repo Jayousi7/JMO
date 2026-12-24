@@ -2,7 +2,8 @@
 
 import threading
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -50,11 +51,10 @@ class ModelsPage(Page):
 
         self.other = QLineEdit(maxLength=300)
         self.other.returnPressed.connect(self._install_other)
-        self.site = QLabel(openExternalLinks=True, objectName="hint")
         more = QHBoxLayout()
         more.addWidget(self.other, 1)
         more.addWidget(button("Install", self._install_other))
-        more.addWidget(self.site)
+        more.addWidget(button("Browse all", self._browse, "link"))
         self.download = QLabel(objectName="hint", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         self.stop_button = button("Stop", self.cancel_install, "link")
         loading = QHBoxLayout()
@@ -98,7 +98,6 @@ class ModelsPage(Page):
         self.start_ai.setChecked(can and self.settings.start_ai)
         example = "owner/model" if app == "lmstudio" else "model:tag"
         self.other.setPlaceholderText(f"Another {APPS[app]} model, such as {example}")
-        self.site.setText(f'<a href="{WEBSITES[app]}">Browse all</a>')
         self.swap_button.setVisible(bool(chat.blocked))
         self.swap_button.setText(f"Switch to {chat.blocked}")
 
@@ -148,6 +147,9 @@ class ModelsPage(Page):
         self.save_file()
         if on:
             self.chat.wake()
+
+    def _browse(self) -> None:
+        QDesktopServices.openUrl(QUrl(WEBSITES[self.settings.ai_app]))
 
     # Downloads
     def _install_other(self) -> None:
