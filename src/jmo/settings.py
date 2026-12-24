@@ -29,6 +29,8 @@ class Settings:
     bedtime: str = "23:00"
     quiet_from: str = "22:00"
     quiet_to: str = "08:00"
+    briefing: bool = True  # what today holds, once a day
+    briefing_from: str = "06:00"  # not earlier than this
 
     @classmethod
     def load(cls, path: Path) -> "Settings":
@@ -54,7 +56,7 @@ class Settings:
                       if isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v)}
         for name in ("water_minutes", "stretch_minutes"):
             setattr(out, name, max(0, min(480, getattr(out, name))))
-        for name in ("bedtime", "quiet_from", "quiet_to"):
+        for name in ("bedtime", "quiet_from", "quiet_to", "briefing_from"):
             if not CLOCK.fullmatch(getattr(out, name)):
                 setattr(out, name, getattr(cls, name))
         return out

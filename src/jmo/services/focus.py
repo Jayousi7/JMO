@@ -98,8 +98,12 @@ class FocusService:
 
     def today(self) -> FocusStats:
         """Work sessions that finished during the current local day."""
+        return self.day()
+
+    def day(self, ago: int = 0) -> FocusStats:
+        """The same for the local day that many days back."""
         now = self._now()
-        zone, midnight = local_zone(now), datetime.combine(now, time())
+        zone, midnight = local_zone(now), datetime.combine(now, time()) - timedelta(days=ago)
         day = [dump(from_wall(midnight + timedelta(days=n), zone)) for n in (0, 1)]
         sessions, seconds = self._conn.execute(
             "SELECT count(*), total(seconds) FROM focus_sessions"
