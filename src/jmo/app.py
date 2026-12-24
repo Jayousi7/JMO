@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 from jmo.agent.lmstudio_client import DEFAULT_URL, LMStudioClient
 from jmo.db import connect
 from jmo.platform.desktop import data_dir, prepare_environment
+from jmo.platform.remote import Remote, send_toggle
 from jmo.services.alarms import AlarmsService
 from jmo.services.care import CareService
 from jmo.services.computer import Computer
@@ -19,6 +20,7 @@ from jmo.services.focus import FocusService
 from jmo.services.memory import MemoryService
 from jmo.services.notes import NotesService
 from jmo.services.tasks import TasksService
+from jmo.services.voice import Transcriber
 from jmo.settings import Settings
 from jmo.ui.brain import Brain
 from jmo.ui.customize import CustomizeDialog
@@ -29,8 +31,10 @@ from jmo.ui.panels.find import FindPage
 from jmo.ui.panels.memory import MemoryPage
 from jmo.ui.panels.settings import SettingsPage
 from jmo.ui.pet_window import PetWindow
+from jmo.ui.shortcut import Shortcut, ShortcutRow
 from jmo.ui.sprites import DEFAULT_SKIN, Skin, SkinError
 from jmo.ui.theme import set_mode
+from jmo.ui.voice import Voice, VoiceRow
 from jmo.ui.worker import Worker
 
 
@@ -58,7 +62,14 @@ def build_menu(pet: PetWindow, desk: Desk, quit_app) -> QMenu:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="jmo")
     parser.add_argument("--skin", type=Path, default=DEFAULT_SKIN, help="skin folder to use")
+    parser.add_argument("--toggle", action="store_true",
+                        help="open or close the bar of the JMO that is already running")
     args = parser.parse_args()
+    if args.toggle:
+        if send_toggle(data_dir()):
+            return 0
+        print("JMO is not running.", file=sys.stderr)
+        return 1
     prepare_environment()
     app = QApplication(sys.argv[:1])
     app.setApplicationName("JMO")
@@ -158,6 +169,15 @@ def main() -> int:
                            on_look=lambda: restyle(), chat=chat,
                            on_memory=lambda: desk.open("Memory"))},
                 computer=computer, worker=find_worker, hover=settings.top_bar)
+    shortcut = Shortcut(settings, desk.window.call)
+    shortcut.start()
+    remote = Remote(folder)
+    remote.toggled.connect(desk.window.call)
+    remote.listen()
+    voice_worker = Worker()
+    voice = Voice(desk, settings, save, voice_worker, Transcriber(folder))
+    for row in (ShortcutRow(shortcut), VoiceRow(voice)):
+        desk.pages["Settings"].add_row(row)
     app.styleHints().colorSchemeChanged.connect(lambda _: desk.apply_theme())
     menu = build_menu(pet, desk, app.quit)
     pet.menu_requested.connect(menu.popup)
@@ -169,11 +189,15 @@ def main() -> int:
         if why == QSystemTrayIcon.ActivationReason.Trigger else None)
     tray.show()
     pet.show()
-    pet.say(greeting())
+    pet.say(shortcut.error or greeting())
     desk.start(lambda title, text: tray.showMessage(title, text, pet.skin.icon()))
     try:
         return app.exec()
     finally:
+        shortcut.release()
+        remote.close()
+        voice.close()
+        voice_worker.close()
         desk.close()
         brain.close()
         ai_worker.close()

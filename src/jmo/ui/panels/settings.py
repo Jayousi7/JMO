@@ -24,6 +24,7 @@ class SettingsPage(Page):
     def __init__(self, settings, save, client, startup=autostart, pet=None,
                  customize=None, on_bar=None, on_look=None, chat=None, on_memory=None):
         super().__init__()
+        self.rows = []  # widgets with a title, refresh() and apply()
         self.settings, self.save_file, self.client = settings, save, client
         self.on_look = on_look or (lambda: None)
         self.startup, self.pet, self.on_bar = startup, pet, on_bar or (lambda on: None)
@@ -83,15 +84,22 @@ class SettingsPage(Page):
         area.setWidget(inner)
         area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget"
                            " { background: transparent; }")
+        self.form = form
         self.box.addWidget(QLabel("Settings", objectName="heading"))
         self.box.addWidget(area, 1)
         self.box.addWidget(self.error)
         self.box.addWidget(button("Save settings", self.save, "main"))
         self.refresh()
 
+    def add_row(self, row) -> None:
+        self.rows.append(row)
+        self.form.addRow(row.title, row)
+
     def refresh(self) -> None:
         s = self.settings
         self.error.hide()
+        for row in self.rows:
+            row.refresh()
         self.autostart.setChecked(self.startup.is_enabled())
         self.ai_url.setText(s.ai_url)
         self.wander.setChecked(s.wander)
@@ -114,6 +122,8 @@ class SettingsPage(Page):
     def _apply(self) -> None:
         s, url = self.settings, self.ai_url.text().strip()
         self.client.configure(url)  # ValueError for a bad address
+        for row in self.rows:
+            row.apply()
         try:
             if self.autostart.isChecked() != self.startup.is_enabled():
                 self.startup.set_enabled(self.autostart.isChecked())

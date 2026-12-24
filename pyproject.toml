@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = ["PySide6>=6.7", "platformdirs>=4"]
 
 [project.optional-dependencies]
+voice = ["pywhispercpp>=1.5.1,<2"]
 dev = ["pytest", "pytest-qt", "ruff", "Pillow", "pyinstaller>=6"]
 
 [project.gui-scripts]

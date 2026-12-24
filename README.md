@@ -16,6 +16,14 @@ every command, such as `/new`, `/chats` or `/open blender`. The button beside th
 chat, tasks, notes, alarms and settings. `note: ...`, `task: ...`
 and `focus 25` are instant. Without LM Studio the box still adds tasks, notes and alarms.
 
+Press **Ctrl+Alt+J** anywhere to open the box ready to type, and again to close it. Change it under
+**Settings**. Wayland doesn't allow this: bind a key to `jmo --toggle` in your desktop's keyboard
+settings instead.
+
+To talk instead of typing, install the extra with `pip install -e ".[voice]"`, turn on **Voice** in
+Settings (a 60 MB download) and hold Space in the empty box. Speech is turned into text on your own
+processor; the sound never leaves the PC and is never saved.
+
 Click to pet, drag to move, right-click for the short menu.
 
 Alarms ring only while JMO is running;

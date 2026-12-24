@@ -20,6 +20,8 @@ class Settings:
     style: str = ""
     colors: dict[str, str] = field(default_factory=dict)  # part -> #rrggbb
     setup_done: bool = False
+    shortcut: str = "Ctrl+Alt+J"  # opens the bar from anywhere; empty for none
+    voice: bool = False  # hold Space to talk
     theme: str = "system"  # system, light or dark
     ai_url: str = "http://127.0.0.1:1234/v1"
     ai_model: str = ""

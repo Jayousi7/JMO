@@ -49,6 +49,7 @@ class TopBar(QWidget):
         self.setWindowTitle("JMO")
         self.pages, self.hover = pages, hover
         self.opened, self.page, self.blocked = False, "", False
+        self.called = self.reached = False  # opened on purpose; and it got the keyboard
         self.last_list = "Tasks"
         self.resume = lambda: ""  # the page to show when the bar opens
         self.hold = lambda: False  # the desk says when hiding would be wrong
@@ -187,12 +188,22 @@ class TopBar(QWidget):
             self.slid_open.emit()
         self.raise_()
         if focus:
+            self.called, self.reached = True, self.isActiveWindow()
             self.activateWindow()
             if self.page in ("", "Chat"):
                 self.quick.setFocus()
 
+    def call(self) -> None:
+        """The global shortcut: open ready to type, or close if it already is."""
+        waiting = self.called and not self.reached  # the system refused it the keyboard
+        if self.opened and (self.isActiveWindow() or waiting):
+            self.close_bar()
+        else:
+            self.open_bar(None if self.opened else self.resume())
+
     def close_bar(self) -> None:
         self.wait.stop()
+        self.called = False
         if self.opened:
             self.opened = False
             self._animate(self.height(), 1)
@@ -231,7 +242,8 @@ class TopBar(QWidget):
         """Busy with something that hiding would interrupt."""
         if self.hold() or QApplication.activePopupWidget():
             return True
-        return self.isActiveWindow() and bool(self.page or self.quick.text().strip())
+        return self.isActiveWindow() and bool(
+            self.called or self.page or self.quick.text().strip())
 
     def _pointer_inside(self) -> bool:
         return self.frameGeometry().contains(QCursor.pos())
@@ -258,5 +270,6 @@ class TopBar(QWidget):
 
     def changeEvent(self, event):
         if event.type() == QEvent.Type.ActivationChange and self.opened:
+            self.reached = self.reached or self.isActiveWindow()
             self.wait.start(CLOSE_DELAY)
         super().changeEvent(event)
