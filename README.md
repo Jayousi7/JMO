@@ -16,6 +16,9 @@ every command, such as `/new`, `/chats` or `/open blender`. The button beside th
 chat, tasks, notes, alarms and settings. `note: ...`, `task: ...`
 and `focus 25` are instant. Without LM Studio the box still adds tasks, notes and alarms.
 
+If LM Studio is on this PC, JMO starts its server and loads your chat model by itself. Turn that
+off, or add JMO to the Start menu and desktop, under **Settings**.
+
 Click to pet, drag to move, right-click for the short menu.
 
 Alarms ring only while JMO is running;

@@ -3,11 +3,14 @@ from time import monotonic
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from jmo.agent.lmstudio_cli import Found
 from jmo.agent.loop import Done, Failed, TextDelta, ToolFinished, ToolStarted
 from jmo.ui.chat_view import ChatView
 from jmo.ui.panels import Page, button
 
 HELP = "To chat, open LM Studio, download a model that supports tools and start its server."
+
+WAKING = "Waking up the chat model..."
 
 DID = {"note_add": "note added", "note_update": "note changed", "note_delete": "note deleted",
        "task_add": "task added", "task_update": "task changed", "task_complete": "task done",
@@ -24,10 +27,12 @@ class ChatPage(Page):
     want_chats = Signal()
     grew = Signal()
 
-    def __init__(self, brain, worker, settings, save):
+    def __init__(self, brain, worker, settings, save, starter=None):
         super().__init__()
         self.brain, self.worker, self.settings, self.save = brain, worker, settings, save
         self.request, self.answering, self.checking = None, False, False
+        self.starter = starter  # starts LM Studio and loads a model, when the user allows it
+        self.waking, self.again, self.looked_at = False, False, float("-inf")
         self.used_at = float("-inf")
         self.log = ChatView()
         self.log.grew.connect(self.grew)
@@ -54,7 +59,7 @@ class ChatPage(Page):
         self.box.addWidget(self.question)
         self.box.addLayout(foot)
         # Shown in Settings, which borrows these two.
-        self.models = QComboBox()
+        self.models = QComboBox(placeholderText="Choose a model")
         self.models.textActivated.connect(self._choose)
         self.connection = QLabel(objectName="hint", wordWrap=True)
         brain.event.connect(self._on_event)
@@ -108,12 +113,61 @@ class ChatPage(Page):
         self.log.to_end()
         self.connect_model()
 
-    def connect_model(self) -> None:
-        if self.checking or self.brain.busy:
+    def wake(self) -> None:
+        """Connect, and first start LM Studio or load a model if that is needed.
+
+        Only for JMO's own start and things the user does: a failure is not tried again.
+        """
+        self.connect_model(wake=True)
+
+    def connect_model(self, wake: bool = False) -> None:
+        if self.checking:
+            self.again = self.again or wake
+            return
+        if self.brain.busy:
+            return
+        s = self.settings
+        if self.starter and s.start_ai and self.starter.can_start(s.ai_url):
+            if not wake and self.ready and monotonic() - self.looked_at < 60:
+                return
+            self.checking, self.waking = True, wake
+            self.connection.setText(WAKING if wake else "Looking for LM Studio...")
+            if wake:
+                self.status.setText(WAKING)
+            client, url, chosen = self.brain.client, s.ai_url, s.ai_model
+            self.worker.run(lambda: self.starter.look(client, url, chosen, wake),
+                            self._looked, self._not_found)
             return
         self.checking = True
         self.connection.setText("Looking for LM Studio...")
         self.worker.run(self.brain.client.list_models, self._found, self._not_found)
+
+    def _looked(self, found: Found) -> None:
+        if self.brain.busy:  # an answer is on its way, so leave its model alone
+            self.connection.setText("Connected to LM Studio.")
+            self._woken()
+            return
+        if not found.names:
+            self._not_found(None)
+            return
+        self.looked_at = monotonic()
+        self.models.clear()
+        self.models.addItems(found.names)
+        self.models.setCurrentIndex(found.names.index(found.model) if found.model else -1)
+        self.brain.client.model = found.model
+        self.connection.setText(found.note or "Connected to LM Studio.")
+        self._woken("" if found.model else found.note)
+        if found.ask:
+            self.status.setText("Choose a chat model in Settings.")
+            self.reacted.emit("listening", "Which chat model should I use? Choose one in Settings.")
+
+    def _woken(self, trouble: str = "") -> None:
+        self.checking = self.waking = False
+        if self.status.text() == WAKING:
+            self.status.setText(trouble)
+        if self.again:
+            self.again = False
+            self.wake()
 
     def _found(self, names: list[str]) -> None:
         self.checking = False
@@ -132,10 +186,15 @@ class ChatPage(Page):
         self.models.clear()
         self.brain.client.model = ""
         self.connection.setText(f"{error or 'LM Studio has no chat model yet.'} {HELP}")
+        self._woken(str(error or "LM Studio has no chat model yet."))
 
     def _choose(self, name: str) -> None:
-        self.settings.ai_model = self.brain.client.model = name
+        self.settings.ai_model = name
         self.save()
+        if self.starter and self.settings.start_ai and self.starter.can_start(self.settings.ai_url):
+            self.wake()  # loads it, unless another one is already loaded
+        else:
+            self.brain.client.model = name
 
     # Conversation
     def send(self, text: str) -> bool:
@@ -194,9 +253,9 @@ class ChatPage(Page):
             self.stop_button.hide()
             self.used_at = monotonic()
             if isinstance(event, Failed):
-                self.status.setText(event.message)
                 self.brain.client.model = ""  # look for LM Studio again before the next message
-                self.connect_model()
+                self.wake()
+                self.status.setText(event.message)
                 self.reacted.emit("oops", "Something jammed. Details are in the chat.")
             else:
                 self.status.setText("Stopped." if event.cancelled else "")

@@ -50,7 +50,7 @@ class Desk(QObject):
         if self.chat:
             self.chat.asked.connect(lambda: self.open("Chat"))
             self.window.hold = lambda: self.chat.request is not None
-            self.window.slid_open.connect(self._look_for_ai)
+            self.window.slid_open.connect(lambda: self.chat.connect_model())
             self.window.resume = lambda: "Chat" if self.chat.recent() else ""
             self.chat.grew.connect(self.window.fit_page)
             self.chat.launched.connect(self.window.close_bar)
@@ -85,8 +85,9 @@ class Desk(QObject):
     def start(self, notify) -> None:
         self.notify = notify
         self.window.start()
+        if self.chat:
+            self.chat.wake()
         self.show_status()
-        self._look_for_ai()
         self.timer.start()
 
     def close(self) -> None:
@@ -208,10 +209,6 @@ class Desk(QObject):
         else:
             self.show_status()
 
-    def _look_for_ai(self) -> None:
-        if self.chat and not self.chat.ready:
-            self.chat.connect_model()
-
     def _for_chat(self, line: str) -> bool:
         return bool(self.chat and self.chat.ready and not INSTANT.match(line))
 
@@ -227,7 +224,8 @@ class Desk(QObject):
         elif line.endswith("?"):
             self.window.status.setText("I need LM Studio running to answer questions.")
             self.status_hold = 6
-            self._look_for_ai()
+            if self.chat:
+                self.chat.wake()
         else:
             self.quick_add(line)
 
@@ -299,6 +297,8 @@ class Desk(QObject):
             minutes, seconds = divmod(state.remaining_seconds, 60)
             word = "Paused" if state.paused else state.phase.capitalize()
             parts.append(f"{word} {minutes:02}:{seconds:02}")
+        if self.chat and getattr(self.chat, "waking", False):
+            parts.append("Waking up the chat model...")
         rings = [(a.snooze_until or a.next_at, a.label) for a in self.alarms.list()
                  if a.enabled and (a.snooze_until or a.next_at)]
         if rings:

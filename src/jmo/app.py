@@ -9,9 +9,11 @@ from pathlib import Path
 from PySide6.QtCore import QLockFile
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
+from jmo.agent.lmstudio_cli import LMStudio
 from jmo.agent.lmstudio_client import DEFAULT_URL, LMStudioClient
 from jmo.db import connect
 from jmo.platform.desktop import data_dir, prepare_environment
+from jmo.platform.shortcut import Shortcuts
 from jmo.services.alarms import AlarmsService
 from jmo.services.care import CareService
 from jmo.services.computer import Computer
@@ -123,6 +125,7 @@ def main() -> int:
             tray.setIcon(pet.skin.icon())
             desk.apply_theme()
             save()
+            refresh_shortcuts()
             pet.play("proud")
             pet.say(greeting())
         editor.deleteLater()
@@ -132,6 +135,15 @@ def main() -> int:
         return f"{settings.name}, reporting for duty!" if settings.name else "Reporting for duty!"
 
     pet.changed.connect(save)
+    shortcuts = Shortcuts(folder)
+
+    def refresh_shortcuts() -> None:
+        try:
+            shortcuts.refresh(pet.skin)
+        except OSError as e:
+            print(f"Could not update the shortcuts: {e}", file=sys.stderr)
+
+    refresh_shortcuts()
 
     def restyle() -> None:
         set_mode(settings.theme)
@@ -148,7 +160,7 @@ def main() -> int:
     computer = Computer()
     brain = Brain(client, *core, memory, now, lambda: settings.name, computer)
     ai_worker, find_worker = Worker(), Worker()  # a slow folder search must not hold up the chat
-    chat = ChatPage(brain, ai_worker, settings, save)
+    chat = ChatPage(brain, ai_worker, settings, save, LMStudio())
     desk = Desk(pet, *core, now, folder, care=CareService(settings, now),
                 extra={"Chat": chat, "Chats": ChatsPage(memory, now), "Find": FindPage(computer, find_worker),
                        "Memory": MemoryPage(memory),
@@ -156,7 +168,8 @@ def main() -> int:
                            settings, save, client, pet=pet, customize=lambda: customize(),
                            on_bar=lambda on: desk.window.set_hover(on),
                            on_look=lambda: restyle(), chat=chat,
-                           on_memory=lambda: desk.open("Memory"))},
+                           on_memory=lambda: desk.open("Memory"),
+                           shortcuts=shortcuts)},
                 computer=computer, worker=find_worker, hover=settings.top_bar)
     app.styleHints().colorSchemeChanged.connect(lambda _: desk.apply_theme())
     menu = build_menu(pet, desk, app.quit)
