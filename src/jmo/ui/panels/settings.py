@@ -1,0 +1,139 @@
+from PySide6.QtCore import QTime
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QScrollArea,
+    QSpinBox,
+    QTimeEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from jmo.platform import autostart
+from jmo.ui.panels import Page, button
+
+LOOKS = {"Match my system": "system", "Light": "light", "Dark": "dark"}
+SIZES = {"Small": 2, "Medium": 3, "Large": 4, "Huge": 5}
+
+
+class SettingsPage(Page):
+    def __init__(self, settings, save, client, startup=autostart, pet=None,
+                 customize=None, on_bar=None, on_look=None, chat=None, on_memory=None):
+        super().__init__()
+        self.settings, self.save_file, self.client = settings, save, client
+        self.on_look = on_look or (lambda: None)
+        self.startup, self.pet, self.on_bar = startup, pet, on_bar or (lambda on: None)
+        self.autostart = QCheckBox("Start JMO when I log in")
+        self.ai_url = QLineEdit()
+        self.water, self.stretch = (
+            QSpinBox(maximum=480, singleStep=15, suffix=" min", specialValueText="Off")
+            for _ in range(2))
+        self.bedtime_on = QCheckBox("Remind me at")
+        self.bedtime, self.quiet_from, self.quiet_to = (
+            QTimeEdit(displayFormat="HH:mm") for _ in range(3))
+        self.bedtime_on.toggled.connect(self.bedtime.setEnabled)
+        bed, quiet = QHBoxLayout(), QHBoxLayout()
+        bed.addWidget(self.bedtime_on)
+        bed.addWidget(self.bedtime, 1)
+        quiet.addWidget(self.quiet_from, 1)
+        quiet.addWidget(QLabel("to"))
+        quiet.addWidget(self.quiet_to, 1)
+        form = QFormLayout()
+        form.addRow("Water every", self.water)
+        form.addRow("Stretch every", self.stretch)
+        form.addRow("No reminders from", quiet)
+        form.addRow("Bedtime", bed)
+        if chat:
+            model = QHBoxLayout()
+            model.addWidget(chat.models, 1)
+            model.addWidget(button("Check again", chat.connect_model))
+            form.addRow("Chat model", model)
+            form.addRow("", chat.connection)
+        form.addRow("LM Studio address", self.ai_url)
+        self.wander = QCheckBox("Let the robot roll around")
+        self.top_bar = QCheckBox("Slide this bar down when I touch the top of the screen")
+        self.size_box, self.mood_box = QComboBox(), QComboBox()
+        self.size_box.addItems(SIZES)
+        self.theme_box = QComboBox()
+        self.theme_box.addItems(LOOKS)
+        form.insertRow(0, "Theme", self.theme_box)
+        inner = QWidget()
+        lines = QVBoxLayout(inner)
+        lines.setContentsMargins(0, 0, 8, 0)
+        if pet:
+            look = QHBoxLayout()
+            look.addWidget(button("Change name, colors and style...", customize), 1)
+            self.mood_box.addItem("Show a mood")
+            self.mood_box.addItems([s.capitalize() for s in pet.skin.states])
+            self.mood_box.activated.connect(self._show_mood)
+            look.addWidget(self.mood_box)
+            lines.addLayout(look)
+            form.insertRow(0, "Robot size", self.size_box)
+        if on_memory:
+            lines.addWidget(button("What I remember about you...", on_memory))
+        for box in (self.wander, self.top_bar, self.autostart):
+            lines.addWidget(box)
+        lines.addLayout(form)
+        lines.addStretch()
+        area = QScrollArea(widgetResizable=True, frameShape=QScrollArea.Shape.NoFrame)
+        area.setWidget(inner)
+        area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget"
+                           " { background: transparent; }")
+        self.box.addWidget(QLabel("Settings", objectName="heading"))
+        self.box.addWidget(area, 1)
+        self.box.addWidget(self.error)
+        self.box.addWidget(button("Save settings", self.save, "main"))
+        self.refresh()
+
+    def refresh(self) -> None:
+        s = self.settings
+        self.error.hide()
+        self.autostart.setChecked(self.startup.is_enabled())
+        self.ai_url.setText(s.ai_url)
+        self.wander.setChecked(s.wander)
+        self.theme_box.setCurrentText(next(k for k, v in LOOKS.items() if v == s.theme))
+        self.top_bar.setChecked(s.top_bar)
+        self.size_box.setCurrentText(next(k for k, v in SIZES.items() if v == s.scale))
+        self.water.setValue(s.water_minutes)
+        self.stretch.setValue(s.stretch_minutes)
+        self.bedtime_on.setChecked(s.bedtime_on)
+        self.bedtime.setEnabled(s.bedtime_on)
+        for box, value in ((self.bedtime, s.bedtime), (self.quiet_from, s.quiet_from),
+                           (self.quiet_to, s.quiet_to)):
+            box.setTime(QTime.fromString(value, "HH:mm"))
+
+    def _show_mood(self, index: int) -> None:
+        if index:
+            self.pet.play(self.mood_box.currentText().lower())
+        self.mood_box.setCurrentIndex(0)
+
+    def _apply(self) -> None:
+        s, url = self.settings, self.ai_url.text().strip()
+        self.client.configure(url)  # ValueError for a bad address
+        try:
+            if self.autostart.isChecked() != self.startup.is_enabled():
+                self.startup.set_enabled(self.autostart.isChecked())
+        except OSError as e:
+            raise ValueError(f"Your system refused the login setting: {e}") from e
+        s.ai_url = url
+        if s.theme != LOOKS[self.theme_box.currentText()]:
+            s.theme = LOOKS[self.theme_box.currentText()]
+            self.on_look()
+        s.wander, s.top_bar = self.wander.isChecked(), self.top_bar.isChecked()
+        self.on_bar(s.top_bar)
+        if self.pet and s.scale != SIZES[self.size_box.currentText()]:
+            self.pet.set_scale(SIZES[self.size_box.currentText()])
+        s.water_minutes, s.stretch_minutes = self.water.value(), self.stretch.value()
+        s.bedtime_on = self.bedtime_on.isChecked()
+        s.bedtime = self.bedtime.time().toString("HH:mm")
+        s.quiet_from = self.quiet_from.time().toString("HH:mm")
+        s.quiet_to = self.quiet_to.time().toString("HH:mm")
+        self.save_file()
+
+    def save(self) -> None:
+        if self.attempt(self._apply):
+            self.reacted.emit("print", "Settings filed!")

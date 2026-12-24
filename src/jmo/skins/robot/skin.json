@@ -1,0 +1,103 @@
+{
+  "name": "Robot",
+  "sheet": "joystick.png",
+  "frame_size": 48,
+  "styles": {
+    "Joystick": "joystick.png",
+    "Propeller": "propeller.png",
+    "Sprout": "sprout.png"
+  },
+  "palette": {
+    "body": [
+      "#f5b32e",
+      "#ffdc6e",
+      "#cf7f22"
+    ],
+    "trim": [
+      "#74407a",
+      "#a566a3",
+      "#512b5b"
+    ],
+    "button": [
+      "#e8574f",
+      "#ff9a85"
+    ],
+    "eyes": [
+      "#2f7f86"
+    ]
+  },
+  "states": {
+    "idle": {
+      "row": 0,
+      "frames": 8,
+      "ms": 260,
+      "loop": true
+    },
+    "roll": {
+      "row": 1,
+      "frames": 4,
+      "ms": 110,
+      "loop": true
+    },
+    "sleep": {
+      "row": 2,
+      "frames": 4,
+      "ms": 620,
+      "loop": true
+    },
+    "happy": {
+      "row": 3,
+      "frames": 4,
+      "ms": 120,
+      "loop": true
+    },
+    "flustered": {
+      "row": 4,
+      "frames": 4,
+      "ms": 130,
+      "loop": true
+    },
+    "thinking": {
+      "row": 5,
+      "frames": 8,
+      "ms": 150,
+      "loop": true
+    },
+    "print": {
+      "row": 6,
+      "frames": 8,
+      "ms": 170,
+      "loop": false
+    },
+    "alarm": {
+      "row": 7,
+      "frames": 4,
+      "ms": 120,
+      "loop": true
+    },
+    "listening": {
+      "row": 8,
+      "frames": 4,
+      "ms": 240,
+      "loop": true
+    },
+    "proud": {
+      "row": 9,
+      "frames": 4,
+      "ms": 200,
+      "loop": true
+    },
+    "dance": {
+      "row": 10,
+      "frames": 8,
+      "ms": 150,
+      "loop": true
+    },
+    "oops": {
+      "row": 11,
+      "frames": 4,
+      "ms": 220,
+      "loop": true
+    }
+  }
+}

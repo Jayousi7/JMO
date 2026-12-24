@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jmo"
+version = "0.1.0"
+description = "A pixel-art desktop companion with a local AI agent"
+requires-python = ">=3.12"
+dependencies = ["PySide6>=6.7", "platformdirs>=4"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-qt", "ruff", "Pillow", "pyinstaller>=6"]
+
+[project.gui-scripts]
+jmo = "jmo.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jmo"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+qt_api = "pyside6"
+
+[tool.ruff]
+line-length = 100
