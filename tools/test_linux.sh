@@ -7,7 +7,7 @@ src=$(realpath "${1:-$(dirname "$0")/..}")
 work="$HOME/jmo-test"
 mkdir -p "$work/project" "$work/logs"
 tar -C "$src" --exclude=.venv --exclude=build --exclude=dist --exclude=__pycache__ \
-    --exclude=.git -cf - . | tar -C "$work/project" -xf -
+    --exclude=.git --exclude=.claude -cf - . | tar -C "$work/project" -xf -
 cd "$work/project"
 [ -x "$work/venv/bin/python" ] || python3 -m venv "$work/venv"
 py="$work/venv/bin/python"
@@ -15,10 +15,11 @@ py="$work/venv/bin/python"
 
 run() { QT_QPA_PLATFORM=offscreen timeout 120 "$py" -m pytest -q -p no:cacheprovider "${@:2}" \
     >"$work/logs/$1" 2>&1; }
-run agent tests/test_agent_*.py & a=$!
-run ui tests/test_desk.py tests/test_pages.py tests/test_pet.py tests/test_customize.py & b=$!
+run agent tests/test_agent_*.py tests/test_models.py tests/test_lmstudio_start.py & a=$!
+run ui tests/test_desk.py tests/test_pages.py tests/test_pet.py tests/test_customize.py \
+    tests/test_briefing.py tests/test_friendship.py tests/test_shortcut.py & b=$!
 run rest tests/test_db.py tests/test_services_*.py \
-    tests/test_care_autostart.py tests/test_quick.py tests/test_computer.py & c=$!
+    tests/test_care_autostart.py tests/test_quick.py tests/test_computer.py tests/test_backup.py & c=$!
 failed=0
 for job in $a $b $c; do wait "$job" || failed=1; done
 tail -n 15 "$work"/logs/{agent,ui,rest}

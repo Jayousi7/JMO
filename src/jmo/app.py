@@ -11,7 +11,8 @@ from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from jmo.agent.lmstudio_cli import LMStudio
-from jmo.agent.lmstudio_client import DEFAULT_URL, LMStudioClient
+from jmo.agent.ollama_app import Ollama
+from jmo.agent.providers import ADDRESSES, AIClient
 from jmo.platform.desktop import data_dir, prepare_environment
 from jmo.platform.presence import Presence
 from jmo.platform.shortcut import Shortcuts
@@ -35,6 +36,7 @@ from jmo.ui.panels.chat import ChatPage
 from jmo.ui.panels.chats import ChatsPage
 from jmo.ui.panels.find import FindPage
 from jmo.ui.panels.memory import MemoryPage
+from jmo.ui.panels.models import ModelsPage
 from jmo.ui.panels.settings import SettingsPage
 from jmo.ui.pet_window import PetWindow
 from jmo.ui.sprites import DEFAULT_SKIN, Skin, SkinError
@@ -159,25 +161,32 @@ def main() -> int:
     core = (NotesService(conn, now), TasksService(conn, now), AlarmsService(conn, now),
             FocusService(conn, now))
     memory = MemoryService(conn, now)
+    starters = {"lmstudio": LMStudio(), "ollama": Ollama()}
+    if not settings.ai_app:  # not chosen yet: Ollama only if it is the one that is here
+        here = {app: s.can_start(ADDRESSES[app]) for app, s in starters.items()}
+        only_ollama = here["ollama"] and not here["lmstudio"] and not settings.ai_model
+        settings.ai_app = "ollama" if only_ollama else "lmstudio"
     try:
-        client = LMStudioClient(settings.ai_url, settings.ai_model)
+        client = AIClient(settings.ai_app, settings.chat_url)
     except ValueError:
-        settings.ai_url = DEFAULT_URL
-        client = LMStudioClient(settings.ai_url, settings.ai_model)
+        settings.chat_url = ADDRESSES[settings.ai_app]
+        client = AIClient(settings.ai_app, settings.chat_url)
     computer = Computer()
     brain = Brain(client, *core, memory, now, lambda: settings.name, computer)
     ai_worker, find_worker = Worker(), Worker()  # a slow folder search must not hold up the chat
     backup_worker = Worker()
     keeper = BackupKeeper(backups, conn, backup_worker)
-    chat = ChatPage(brain, ai_worker, settings, save, LMStudio())
+    chat = ChatPage(brain, ai_worker, settings, save, starters)
+    model_worker = Worker()  # a download can take an hour
+    models = ModelsPage(chat, settings, save, model_worker)
     desk = Desk(pet, *core, now, folder, care=CareService(settings, now),
                 extra={"Chat": chat, "Chats": ChatsPage(memory, now), "Find": FindPage(computer, find_worker),
-                       "Memory": MemoryPage(memory),
+                       "Memory": MemoryPage(memory), "Models": models,
                        "Settings": SettingsPage(
-                           settings, save, client, pet=pet, customize=lambda: customize(),
+                           settings, save, pet=pet, customize=lambda: customize(),
                            on_bar=lambda on: desk.window.set_hover(on),
-                           on_look=lambda: restyle(), chat=chat,
-                           on_memory=lambda: desk.open("Memory"),
+                           on_look=lambda: restyle(),
+                           on_memory=lambda: desk.open("Memory"), on_models=lambda: desk.open("Models"),
                            backups=BackupRow(keeper, app.quit), shortcuts=shortcuts)},
                 computer=computer, worker=find_worker, hover=settings.top_bar,
                 briefing=BriefingService(conn, settings, *core[1:], now, Presence(QCursor.pos).idle))
@@ -207,4 +216,6 @@ def main() -> int:
         ai_worker.close()
         find_worker.close()
         backup_worker.close()
+        models.cancel_install()
+        model_worker.close()
         conn.close()

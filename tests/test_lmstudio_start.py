@@ -52,6 +52,8 @@ class FakePC:
             if self.load_fails:
                 return 1, "", "\x1b[31mNot enough memory\x1b[0m\nmore"
             self.loaded.append(args[1])
+        elif args[0] == "unload":
+            self.loaded.remove(args[1])
         return 0, "", ""
 
     @staticmethod
@@ -67,8 +69,8 @@ class FakePC:
     def did(self, word):
         return [c for c in self.calls if word in c]
 
-    def look(self, chosen="", wake=True, url=URL):
-        return self.lms.look(self, url, chosen, wake)
+    def look(self, chosen="", wake=True, url=URL, swap=False):
+        return self.lms.look(self, url, chosen, wake, swap)
 
 
 @pytest.fixture
@@ -111,8 +113,19 @@ def test_loads_the_chosen_model_and_never_guesses(pc):
 def test_never_loads_on_top_of_another_model(pc):
     p = pc(installed=("a", "b"), loaded=("a",), running=True)
     found = p.look(chosen="b")
-    assert found.model == "a" and "eject" in found.note and not p.did("load")
+    assert found.model == "a" and found.blocked == "b" and not p.did("load")
     assert p.look(wake=False).model == "a" and not p.did("start")
+    assert not p.look(chosen="deleted").blocked
+
+
+def test_switching_unloads_the_other_model_only_when_asked(pc):
+    p = pc(installed=("a", "b"), loaded=("a", "embed"), running=True)
+    assert p.look(chosen="deleted", swap=True).model == "a" and not p.did("unload")
+    found = p.look(chosen="b", swap=True)
+    assert p.did("unload") == [["unload", "a"]] and "embed" in p.loaded
+    p.loaded.remove("embed")
+    found = p.look(chosen="b", swap=True)
+    assert found.model == "b" and not found.blocked and len(p.did("unload")) == 1
 
 
 def test_an_embedding_model_is_neither_loaded_nor_in_the_way(pc):
@@ -204,7 +217,8 @@ def chat_for(qtbot):
 
     def make(p, **kw):
         workers.append(Worker())
-        page = ChatPage(FakeBrain(p), workers[-1], Settings(**kw), lambda: None, p.lms)
+        page = ChatPage(FakeBrain(p), workers[-1], Settings(**kw), lambda: None,
+                        {"lmstudio": p.lms})
         qtbot.addWidget(page)
         page.wait = lambda: qtbot.waitUntil(lambda: not page.checking)
         return page
@@ -233,14 +247,17 @@ def test_the_user_picks_when_there_are_several(pc, chat_for):
     page.reacted.connect(lambda mood, line: said.append(line))
     page.wake()
     page.wait()
-    assert not page.ready and page.models.currentIndex() == -1 and page.models.count() == 2
+    assert not page.ready and page.names == ["a", "b"]
     assert "Which chat model" in said[0]
-    page._choose("b")
+    page.choose("b")
     page.wait()
     assert page.ready and p.loaded == ["b"] and page.settings.ai_model == "b"
-    page._choose("a")
+    page.choose("a")
     page.wait()
-    assert p.loaded == ["b"] and p.model == "b" and "eject" in page.connection.text()
+    assert p.loaded == ["b"] and p.model == "b" and page.blocked == "a"
+    page.choose("a", swap=True)
+    page.wait()
+    assert p.loaded == ["a"] and p.model == "a" and not page.blocked
 
 
 def test_failure_does_not_repeat_itself(pc, chat_for, qtbot):
@@ -269,31 +286,14 @@ def test_switched_off_or_remote_never_uses_the_tool(pc, chat_for, off):
     assert page.ready and not p.calls
 
 
-def test_the_settings(pc, chat_for, qtbot, tmp_path):
-    p = pc()
-    p.configure = lambda url: None
-    chat = chat_for(p)
-    s, pet = chat.settings, PetWindow(Skin(), chat.settings)
+def test_shortcuts_in_the_settings(qtbot, tmp_path):
+    s = Settings()
+    pet = PetWindow(Skin(), s)
     links = Shortcuts(tmp_path, {"Desktop": tmp_path / "JMO.lnk"}, lambda: [sys.executable])
     startup = SimpleNamespace(is_enabled=lambda: False)
-    page = SettingsPage(s, lambda: None, p, startup, pet=pet, chat=chat, shortcuts=links)
+    page = SettingsPage(s, lambda: None, startup, pet=pet, shortcuts=links)
     for w in (page, pet, pet.bubble):
         qtbot.addWidget(w)
-    box = page.start_ai
-    assert box.isChecked() and box.isEnabled()
-    page.ai_url.setText("http://10.0.0.5:1234")
-    assert not box.isChecked() and not box.isEnabled()
-    page.save()
-    assert s.start_ai  # the user didn't switch it off
-    page.ai_url.setText(URL)
-    assert box.isChecked()
-    box.setChecked(False)
-    page.save()
-    assert not s.start_ai and not p.calls
-    box.setChecked(True)
-    page.save()
-    chat.wait()
-    assert s.start_ai and chat.ready
     action = page.shortcut_menu.actions()[0]
     for on in (True, False):
         action.trigger()

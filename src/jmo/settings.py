@@ -24,7 +24,10 @@ class Settings:
     theme: str = "system"  # system, light or dark
     ai_url: str = "http://127.0.0.1:1234/v1"
     ai_model: str = ""
-    start_ai: bool = True  # only matters when ai_url is this PC and LM Studio is installed
+    ollama_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = ""
+    ai_app: str = ""  # lmstudio or ollama; empty until JMO or the user picked one
+    start_ai: bool = True  # only matters when the chosen app is on this PC
     water_minutes: int = 60  # 0 turns a reminder off
     stretch_minutes: int = 90
     bedtime_on: bool = False
@@ -52,6 +55,8 @@ class Settings:
         if out.scale not in (2, 3, 4, 5):
             out.scale = 3
         out.name = out.name[:24]
+        if out.ai_app not in ("lmstudio", "ollama"):
+            out.ai_app = ""
         if out.theme not in ("system", "light", "dark"):
             out.theme = "system"
         out.colors = {k: v for k, v in out.colors.items()
@@ -62,6 +67,22 @@ class Settings:
             if not CLOCK.fullmatch(getattr(out, name)):
                 setattr(out, name, getattr(cls, name))
         return out
+
+    @property
+    def chat_url(self) -> str:
+        return self.ollama_url if self.ai_app == "ollama" else self.ai_url
+
+    @chat_url.setter
+    def chat_url(self, url: str) -> None:
+        setattr(self, "ollama_url" if self.ai_app == "ollama" else "ai_url", url)
+
+    @property
+    def chat_model(self) -> str:
+        return self.ollama_model if self.ai_app == "ollama" else self.ai_model
+
+    @chat_model.setter
+    def chat_model(self, name: str) -> None:
+        setattr(self, "ollama_model" if self.ai_app == "ollama" else "ai_model", name)
 
     def save(self, path: Path) -> None:
         tmp = path.with_suffix(".tmp")

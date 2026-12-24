@@ -14,10 +14,14 @@ mom`, `what's left today?`, `open blender`, `find my invoices folder`. The answe
 Type `/` to see
 every command, such as `/new`, `/chats` or `/open blender`. The button beside the box opens your
 chat, tasks, notes, alarms and settings. `note: ...`, `task: ...`
-and `focus 25` are instant. Without LM Studio the box still adds tasks, notes and alarms.
+and `focus 25` are instant. Without a chat model the box still adds tasks, notes and alarms.
 
-If LM Studio is on this PC, JMO starts its server and loads your chat model by itself. Turn that
-off, or add JMO to the Start menu and desktop, under **Settings**.
+The chat model runs on your own computer, in [LM Studio](https://lmstudio.ai) or
+[Ollama](https://ollama.com). Choose the app under **Settings > Chat model**, then use a model you
+have or install one from there. JMO starts the app by itself if it is on this PC; that can be
+turned off on the same page.
+
+**Settings** can also add JMO to the Start menu and desktop.
 
 Click to pet, drag to move, right-click for the short menu.
 
@@ -35,7 +39,7 @@ You and the robot become friends as you finish tasks and focus sessions. Each le
 small outfit or a new trick; see **Change name, colors and style** in the settings.
 
 - Redraw the sprites: `python tools/make_sprites.py`
-- Score a chat model running in LM Studio: `python tools/score_model.py`
+- Score a chat model: `python tools/score_model.py` (`--app ollama` for Ollama)
 - Build a standalone app in `dist/JMO`: `python tools/build_app.py`
 - Run the tests: `python -m pytest`
 - Custom skin: a folder with `skin.json` and its sheet; start with `python -m jmo --skin <folder>`.

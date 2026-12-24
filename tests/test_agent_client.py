@@ -105,7 +105,7 @@ def test_lists_models(server):
     server.parts = [b'{"models": [{"name": "a:8b"}, {"model": "b:4b"}]}']
     assert client(server).is_available()
     assert client(server).list_models() == ["a:8b", "b:4b"]
-    assert server.paths == ["/api/tags"] * 2
+    assert server.paths == ["/api/tags"] * 2 + ["/api/show"] * 2
 
 
 def test_not_running():

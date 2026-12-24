@@ -5,12 +5,13 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import re
 import select
 import socket
 import ssl
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib.parse import quote, urlsplit
@@ -113,6 +114,11 @@ class _ReplySocket:
         return io.BufferedReader(self._reader)
 
 
+def in_cloud(name: str) -> bool:
+    """Ollama also lists models that run on its servers. JMO keeps everything on the user's PC."""
+    return bool(re.search(r"[:-]cloud$", name))
+
+
 class OllamaClient:
     def __init__(
         self,
@@ -148,11 +154,37 @@ class OllamaClient:
         return True
 
     def list_models(self) -> list[str]:
+        """Installed models that can chat and use tools, and that run on Ollama's own computer."""
         models = self._get_tags().get("models") or []
         if not isinstance(models, list):
             raise OllamaResponseError("Ollama returned an unreadable model list.")
-        names = [m.get("name") or m.get("model") for m in models if isinstance(m, dict)]
-        return [name for name in names if isinstance(name, str)]
+        names = [m.get("name") or m.get("model") for m in models
+                 if isinstance(m, dict) and not m.get("remote_host")]
+        return [n for n in names if isinstance(n, str) and not in_cloud(n) and self._has_tools(n)]
+
+    def _has_tools(self, name: str) -> bool:
+        try:
+            able = self._ask("POST", "/api/show", {"model": name}).get("capabilities")
+        except OllamaError:
+            able = None
+        # An older Ollama doesn't say, and then trying is the only way to know.
+        return "tools" in able if isinstance(able, list) else "embed" not in name.lower()
+
+    def install(self, name: str, report: Callable[[int, int], None], cancel: CancelFlag) -> None:
+        """Download a model. report gets the bytes done and in total. A cancelled download goes on
+        where it was when it is started again."""
+        if in_cloud(name):
+            raise OllamaResponseError(f"{name} runs on Ollama's servers, not on your computer.")
+        sizes: dict[str, tuple[int, int]] = {}
+        for line in self._stream("/api/pull", {"model": name}, cancel):
+            data = self._parse(line)
+            if data.get("status") == "success":
+                return
+            total = data.get("total")
+            if isinstance(total, int):
+                sizes[str(data.get("digest"))] = (data.get("completed") or 0, total)
+                report(sum(d for d, _ in sizes.values()), sum(t for _, t in sizes.values()))
+        raise OllamaResponseError("Ollama stopped before the model was complete.")
 
     def chat(
         self,
@@ -177,6 +209,15 @@ class OllamaClient:
         if self.think is not None:
             body["think"] = self.think
 
+        for line in self._stream("/api/chat", body, cancel):
+            chunk = self._parse_chunk(line)
+            yield chunk
+            if chunk.done:
+                return
+        raise OllamaResponseError("Ollama stopped before finishing its reply.")
+
+    def _stream(self, path: str, body: dict[str, Any], cancel: CancelFlag) -> Iterator[bytes]:
+        """The lines of a streamed answer."""
         connection = self._connect(self.read_timeout)
         connection.response_class = lambda sock, *args, **kwargs: http.client.HTTPResponse(
             _ReplySocket(sock, cancel, self.read_timeout), *args, **kwargs
@@ -184,7 +225,7 @@ class OllamaClient:
         try:
             connection.request(
                 "POST",
-                f"{self._prefix}/api/chat",
+                f"{self._prefix}{path}",
                 body=json.dumps(body).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
             )
@@ -196,11 +237,7 @@ class OllamaClient:
                         raise OllamaCancelled("Cancelled.")
                     if not line.strip():
                         continue
-                    chunk = self._parse_chunk(line)
-                    yield chunk
-                    if chunk.done:
-                        return
-            raise OllamaResponseError("Ollama stopped before finishing its reply.")
+                    yield line
         except (OSError, http.client.HTTPException, OllamaError) as error:
             if cancel.is_set():
                 raise OllamaCancelled("Cancelled.") from error
@@ -222,14 +259,18 @@ class OllamaClient:
         return connection
 
     def _get_tags(self) -> dict[str, Any]:
+        return self._ask("GET", "/api/tags")
+
+    def _ask(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         connection = self._connect(self.connect_timeout)
         try:
-            connection.request("GET", f"{self._prefix}/api/tags")
+            connection.request(method, f"{self._prefix}{path}",
+                               body=json.dumps(body).encode() if body else None)
             response = connection.getresponse()
-            body = response.read()
+            answer = response.read()
             if response.status != 200:
-                raise self._http_error(response.status, body)
-            data = json.loads(body)
+                raise self._http_error(response.status, answer)
+            data = json.loads(answer)
         except (OSError, http.client.HTTPException) as error:
             raise self._translate(error) from error
         except ValueError as error:
@@ -260,7 +301,7 @@ class OllamaClient:
         return OllamaResponseError(f"Ollama error {status}: {detail}")
 
     @staticmethod
-    def _parse_chunk(line: bytes) -> ChatChunk:
+    def _parse(line: bytes) -> dict[str, Any]:
         try:
             data = json.loads(line)
         except ValueError as error:
@@ -269,6 +310,11 @@ class OllamaClient:
             raise OllamaResponseError("Ollama sent an unreadable reply.")
         if data.get("error"):
             raise OllamaResponseError(f"Ollama error: {data['error']}")
+        return data
+
+    @classmethod
+    def _parse_chunk(cls, line: bytes) -> ChatChunk:
+        data = cls._parse(line)
         message = data.get("message")
         if not isinstance(message, dict):
             message = {}

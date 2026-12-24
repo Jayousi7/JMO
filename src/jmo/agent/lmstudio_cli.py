@@ -1,7 +1,8 @@
 """Starts LM Studio's server and loads a chat model through its own command line tool, `lms`.
 
 Only ever used for a server on this PC. Every call can block, so run them on a worker thread.
-Nothing here stops the server or unloads a model.
+Nothing here stops the server, and a
+model is only unloaded when the user asks to switch.
 """
 
 import ipaddress
@@ -43,14 +44,15 @@ class Found:
     model: str = ""  # ready to chat with; empty means none
     note: str = ""
     ask: bool = False  # several models, and the user has to choose
+    blocked: str = ""  # the chosen model, kept out by another one that is loaded
 
 
-def local_address(url: str) -> tuple[str, int] | None:
+def local_address(url: str, usual_port: int = 1234) -> tuple[str, int] | None:
     """Host and port if this address is on this PC, else None."""
     text = url.strip()
     try:
         parts = urlsplit(text if "://" in text else f"http://{text}")
-        host, port = parts.hostname or "", parts.port or 1234
+        host, port = parts.hostname or "", parts.port or usual_port
         if parts.scheme == "http" and (host == "localhost"
                                        or ipaddress.ip_address(host).is_loopback):
             return host, port
@@ -73,13 +75,16 @@ class LMStudio:
     def can_start(self, url: str) -> bool:
         return local_address(url) is not None and self.cli.is_file()
 
-    def look(self, client, url: str, chosen: str, wake: bool) -> Found:
-        """See which model can chat. With wake, first start the server and load one if needed."""
+    def look(self, client, url: str, chosen: str, wake: bool, swap: bool = False) -> Found:
+        """See which model can chat. With wake, first start the server and load one if needed.
+
+        With swap, a loaded chat model makes room for the chosen one.
+        """
         address = local_address(url)
         if address is None:
             return plain(client.list_models(), chosen)
-        if wake and not self._answers(address):
-            self._start_server(address)
+        if wake:
+            self.start(url)
         names = client.list_models()  # may include models that are not loaded
         try:
             if self._server_port() != address[1]:
@@ -87,6 +92,14 @@ class LMStudio:
             loaded = self._models("ps")
         except LMStudioError:
             return plain(names, chosen)
+        chats = [m for m in loaded if m.kind == "llm"]
+        if swap and chosen in names and chats and not any(m.is_called(chosen) for m in chats):
+            try:
+                for m in chats:
+                    self._call("unload", m.name, seconds=START)
+                loaded = self._models("ps")
+            except LMStudioError as e:
+                return Found(names, note=f"I couldn't unload the other model. {e}")
         if any(m.kind != "embedding" for m in loaded):
             return self._use(loaded, names, chosen)
         try:
@@ -116,11 +129,16 @@ class LMStudio:
             return Found(names, note="LM Studio is busy with a model that can't chat.")
         model = next((m for m in chats if m.is_called(chosen)), chats[0])
         names = names if model.name in names else [model.name, *names]
-        note = ""
         if chosen and not model.is_called(chosen):
-            note = (f"Using {model.name}, because it is already loaded. To use {chosen}, eject it "
-                    "in LM Studio and press Check again.")
-        return Found(names, model.name, note)
+            note = f"Using {model.name}, because it is already loaded in LM Studio."
+            return Found(names, model.name, note, blocked=chosen if chosen in names else "")
+        return Found(names, model.name)
+
+    def start(self, url: str) -> None:
+        """Make sure the server runs. Does nothing if something already answers there."""
+        address = local_address(url)
+        if address and not self._answers(address):
+            self._start_server(address)
 
     def _start_server(self, address: tuple[str, int]) -> None:
         try:
@@ -195,9 +213,7 @@ def _answers(address: tuple[str, int]) -> bool:
         return False
 
 
-def run_quietly(command: list[str], seconds: float) -> tuple[int, str, str]:
-    """Run without a console window. Output goes to files, not pipes: LM Studio may be started
-    by this command and keep a pipe open, and then reading it would never end."""
+def clean_environment() -> dict[str, str]:
     env = dict(os.environ)
     if getattr(sys, "frozen", False) and sys.platform != "win32":
         # The packaged app's own libraries would break other programs.
@@ -205,9 +221,15 @@ def run_quietly(command: list[str], seconds: float) -> tuple[int, str, str]:
         env.pop("LD_LIBRARY_PATH", None)
         if original:
             env["LD_LIBRARY_PATH"] = original
+    return env
+
+
+def run_quietly(command: list[str], seconds: float) -> tuple[int, str, str]:
+    """Run without a console window. Output goes to files, not pipes: LM Studio may be started
+    by this command and keep a pipe open, and then reading it would never end."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                                   env=env, start_new_session=True,
+                                   env=clean_environment(), start_new_session=True,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:
             code = process.wait(seconds)

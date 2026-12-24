@@ -1,14 +1,13 @@
 from time import monotonic
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from jmo.agent.lmstudio_cli import Found
+from jmo.agent.lmstudio_cli import Found, plain
 from jmo.agent.loop import Done, Failed, TextDelta, ToolFinished, ToolStarted
+from jmo.agent.providers import APPS
 from jmo.ui.chat_view import ChatView
 from jmo.ui.panels import Page, button
-
-HELP = "To chat, open LM Studio, download a model that supports tools and start its server."
 
 WAKING = "Waking up the chat model..."
 
@@ -26,12 +25,17 @@ class ChatPage(Page):
     launched = Signal()  # an app or folder opened, so get out of its way
     want_chats = Signal()
     grew = Signal()
+    models_changed = Signal()  # or the connection to them
 
-    def __init__(self, brain, worker, settings, save, starter=None):
+    def __init__(self, brain, worker, settings, save, starters=None):
         super().__init__()
         self.brain, self.worker, self.settings, self.save = brain, worker, settings, save
         self.request, self.answering, self.checking = None, False, False
-        self.starter = starter  # starts LM Studio and loads a model, when the user allows it
+        # app -> what starts it and loads a model, when the user allows it
+        self.starters = starters or {}
+        self.names: list[str] = []  # installed models
+        self.blocked = ""  # a chosen model that another loaded one keeps out
+        settings.ai_app = settings.ai_app or "lmstudio"
         self.waking, self.again, self.looked_at = False, False, float("-inf")
         self.used_at = float("-inf")
         self.log = ChatView()
@@ -58,9 +62,7 @@ class ChatPage(Page):
         self.box.addWidget(self.log, 1)
         self.box.addWidget(self.question)
         self.box.addLayout(foot)
-        # Shown in Settings, which borrows these two.
-        self.models = QComboBox(placeholderText="Choose a model")
-        self.models.textActivated.connect(self._choose)
+        # Shown on the page for models, which borrows it.
         self.connection = QLabel(objectName="hint", wordWrap=True)
         brain.event.connect(self._on_event)
         brain.question.connect(self._on_question)
@@ -113,49 +115,85 @@ class ChatPage(Page):
         self.log.to_end()
         self.connect_model()
 
-    def wake(self) -> None:
-        """Connect, and first start LM Studio or load a model if that is needed.
+    @property
+    def app_name(self) -> str:
+        return APPS[self.settings.ai_app]
+
+    @property
+    def starter(self):
+        return self.starters.get(self.settings.ai_app)
+
+    def use_app(self, app: str, url: str | None = None) -> None:
+        """Move to LM Studio or Ollama, or to another address. Raises ValueError if it can't."""
+        if self.brain.busy:
+            raise ValueError("Let me finish this answer first, or press Stop.")
+        s, before = self.settings, self.settings.ai_app
+        s.ai_app = app
+        try:
+            self.brain.client.use(app, s.chat_url if url is None else url)
+        except ValueError:
+            s.ai_app = before
+            raise
+        if url is not None:
+            s.chat_url = url
+        self.save()
+        self.names, self.blocked = [], ""
+        self.wake()
+
+    def wake(self, swap: bool = False) -> None:
+        """Connect, and first start the app or load a model if that is needed.
 
         Only for JMO's own start and things the user does: a failure is not tried again.
         """
-        self.connect_model(wake=True)
+        self.connect_model(wake=True, swap=swap)
 
-    def connect_model(self, wake: bool = False) -> None:
+    def connect_model(self, wake: bool = False, swap: bool = False, fresh: bool = False) -> None:
         if self.checking:
             self.again = self.again or wake
             return
         if self.brain.busy:
             return
         s = self.settings
-        if self.starter and s.start_ai and self.starter.can_start(s.ai_url):
-            if not wake and self.ready and monotonic() - self.looked_at < 60:
+        client, app, url, chosen = self.brain.client, s.ai_app, s.chat_url, s.chat_model
+        starter = self.starter if s.start_ai or swap else None
+        if starter and starter.can_start(url):
+            if not (wake or fresh) and self.ready and monotonic() - self.looked_at < 60:
                 return
-            self.checking, self.waking = True, wake
-            self.connection.setText(WAKING if wake else "Looking for LM Studio...")
-            if wake:
-                self.status.setText(WAKING)
-            client, url, chosen = self.brain.client, s.ai_url, s.ai_model
-            self.worker.run(lambda: self.starter.look(client, url, chosen, wake),
-                            self._looked, self._not_found)
-            return
-        self.checking = True
-        self.connection.setText("Looking for LM Studio...")
-        self.worker.run(self.brain.client.list_models, self._found, self._not_found)
+            job = lambda: starter.look(client, url, chosen, wake, swap)
+        else:
+            wake = False
+            job = lambda: plain(client.list_models(), chosen)
+        self.checking, self.waking = True, wake
+        self.connection.setText(WAKING if wake else f"Looking for {self.app_name}...")
+        if wake:
+            self.status.setText(WAKING)
+        self.models_changed.emit()
+        place = (app, url)
+        self.worker.run(job, lambda found: self._looked(found, place),
+                        lambda error: self._not_found(error, place))
 
-    def _looked(self, found: Found) -> None:
+    def _moved(self, place: tuple[str, str]) -> bool:
+        """The user picked another app or address meanwhile, so this answer is about the old one."""
+        if place == (self.settings.ai_app, self.settings.chat_url):
+            return False
+        self.again = True
+        self._woken()
+        return True
+
+    def _looked(self, found: Found, place: tuple[str, str]) -> None:
+        if self._moved(place):
+            return
         if self.brain.busy:  # an answer is on its way, so leave its model alone
-            self.connection.setText("Connected to LM Studio.")
+            self.connection.setText(f"Connected to {self.app_name}.")
             self._woken()
             return
         if not found.names:
-            self._not_found(None)
+            self._not_found(None, place)
             return
         self.looked_at = monotonic()
-        self.models.clear()
-        self.models.addItems(found.names)
-        self.models.setCurrentIndex(found.names.index(found.model) if found.model else -1)
+        self.names, self.blocked = found.names, found.blocked
         self.brain.client.model = found.model
-        self.connection.setText(found.note or "Connected to LM Studio.")
+        self.connection.setText(found.note or f"Connected to {self.app_name}.")
         self._woken("" if found.model else found.note)
         if found.ask:
             self.status.setText("Choose a chat model in Settings.")
@@ -165,36 +203,28 @@ class ChatPage(Page):
         self.checking = self.waking = False
         if self.status.text() == WAKING:
             self.status.setText(trouble)
+        self.models_changed.emit()
         if self.again:
             self.again = False
             self.wake()
 
-    def _found(self, names: list[str]) -> None:
-        self.checking = False
-        if not names:
-            self._not_found(None)
+    def _not_found(self, error: Exception | None, place: tuple[str, str]) -> None:
+        if self._moved(place):
             return
-        chosen = self.settings.ai_model if self.settings.ai_model in names else names[0]
-        self.models.clear()
-        self.models.addItems(names)
-        self.models.setCurrentText(chosen)
-        self.brain.client.model = chosen
-        self.connection.setText("Connected to LM Studio.")
-
-    def _not_found(self, error: Exception | None) -> None:
-        self.checking = False
-        self.models.clear()
+        self.names, self.blocked = [], ""
         self.brain.client.model = ""
-        self.connection.setText(f"{error or 'LM Studio has no chat model yet.'} {HELP}")
-        self._woken(str(error or "LM Studio has no chat model yet."))
-
-    def _choose(self, name: str) -> None:
-        self.settings.ai_model = name
-        self.save()
-        if self.starter and self.settings.start_ai and self.starter.can_start(self.settings.ai_url):
-            self.wake()  # loads it, unless another one is already loaded
+        if error:
+            text = f"{error} Is {self.app_name} installed and running?"
         else:
-            self.brain.client.model = name
+            text = f"{self.app_name} has no chat model yet. Install one below."
+        self.connection.setText(text)
+        self._woken(str(error or f"{self.app_name} has no chat model yet. Get one in Settings."))
+
+    def choose(self, name: str, swap: bool = False) -> None:
+        """Use this model. With swap, LM Studio first unloads the one that is loaded."""
+        self.settings.chat_model = name
+        self.save()
+        self.wake(swap)
 
     # Conversation
     def send(self, text: str) -> bool:
@@ -260,7 +290,7 @@ class ChatPage(Page):
             self.stop_button.hide()
             self.used_at = monotonic()
             if isinstance(event, Failed):
-                self.brain.client.model = ""  # look for LM Studio again before the next message
+                self.brain.client.model = ""  # look for the app again before the next message
                 self.wake()
                 self.status.setText(event.message)
                 self.reacted.emit("oops", "Something jammed. Details are in the chat.")

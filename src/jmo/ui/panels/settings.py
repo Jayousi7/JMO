@@ -5,7 +5,6 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMenu,
     QScrollArea,
     QSpinBox,
@@ -23,18 +22,15 @@ SIZES = {"Small": 2, "Medium": 3, "Large": 4, "Huge": 5}
 
 
 class SettingsPage(Page):
-    def __init__(self, settings, save, client, startup=autostart, pet=None,
-                 customize=None, on_bar=None, on_look=None, chat=None, on_memory=None,
+    def __init__(self, settings, save, startup=autostart, pet=None,
+                 customize=None, on_bar=None, on_look=None, on_memory=None, on_models=None,
                  backups=None, shortcuts=None):
         super().__init__()
-        self.settings, self.save_file, self.client = settings, save, client
+        self.settings, self.save_file = settings, save
         self.on_look = on_look or (lambda: None)
         self.startup, self.pet, self.on_bar = startup, pet, on_bar or (lambda on: None)
         self.autostart = QCheckBox("Start JMO when I log in")
-        self.ai_url = QLineEdit()
-        self.chat, self.shortcuts = chat, shortcuts
-        self.start_ai = QCheckBox("Start LM Studio with JMO")
-        self.ai_url.textChanged.connect(self._address_changed)
+        self.shortcuts = shortcuts
         self.water, self.stretch = (
             QSpinBox(maximum=480, singleStep=15, suffix=" min", specialValueText="Off")
             for _ in range(2))
@@ -53,15 +49,6 @@ class SettingsPage(Page):
         form.addRow("Stretch every", self.stretch)
         form.addRow("No reminders from", quiet)
         form.addRow("Bedtime", bed)
-        if chat:
-            model = QHBoxLayout()
-            model.addWidget(chat.models, 1)
-            model.addWidget(button("Check again", chat.wake))
-            form.addRow("Chat model", model)
-            form.addRow("", chat.connection)
-        form.addRow("LM Studio address", self.ai_url)
-        if chat:
-            form.addRow("", self.start_ai)
         self.backups = backups
         if backups:
             form.addRow("Backups", backups)
@@ -86,6 +73,8 @@ class SettingsPage(Page):
             look.addWidget(self.mood_box)
             lines.addLayout(look)
             form.insertRow(0, "Robot size", self.size_box)
+        if on_models:
+            lines.addWidget(button("Chat model...", on_models))
         if on_memory:
             lines.addWidget(button("What I remember about you...", on_memory))
         if shortcuts and pet:
@@ -110,8 +99,6 @@ class SettingsPage(Page):
         if self.backups:
             self.backups.refresh()
         self.autostart.setChecked(self.startup.is_enabled())
-        self.ai_url.setText(s.ai_url)
-        self._show_start_ai()
         self.wander.setChecked(s.wander)
         self.theme_box.setCurrentText(next(k for k, v in LOOKS.items() if v == s.theme))
         self.top_bar.setChecked(s.top_bar)
@@ -124,20 +111,6 @@ class SettingsPage(Page):
         for box, value in ((self.bedtime, s.bedtime), (self.quiet_from, s.quiet_from),
                            (self.quiet_to, s.quiet_to)):
             box.setTime(QTime.fromString(value, "HH:mm"))
-
-    def _can_start_ai(self) -> bool:
-        starter = self.chat and self.chat.starter
-        return bool(starter and starter.can_start(self.ai_url.text()))
-
-    def _address_changed(self) -> None:
-        if self._can_start_ai() != self.start_ai.isEnabled():
-            self._show_start_ai()
-
-    def _show_start_ai(self) -> None:
-        """Only offered for a server on this PC with LM Studio installed."""
-        can = self._can_start_ai()
-        self.start_ai.setEnabled(can)
-        self.start_ai.setChecked(can and self.settings.start_ai)
 
     def _shortcut_button(self):
         out = button("Shortcuts to JMO...", lambda: None)
@@ -171,18 +144,12 @@ class SettingsPage(Page):
         self.mood_box.setCurrentIndex(0)
 
     def _apply(self) -> None:
-        s, url = self.settings, self.ai_url.text().strip()
-        self.client.configure(url)  # ValueError for a bad address
+        s = self.settings
         try:
             if self.autostart.isChecked() != self.startup.is_enabled():
                 self.startup.set_enabled(self.autostart.isChecked())
         except OSError as e:
             raise ValueError(f"Your system refused the login setting: {e}") from e
-        s.ai_url = url
-        wake = False
-        if self._can_start_ai():  # otherwise the box is off without the user's say
-            wake = self.start_ai.isChecked() and not s.start_ai
-            s.start_ai = self.start_ai.isChecked()
         if s.theme != LOOKS[self.theme_box.currentText()]:
             s.theme = LOOKS[self.theme_box.currentText()]
             self.on_look()
@@ -197,8 +164,6 @@ class SettingsPage(Page):
         s.quiet_from = self.quiet_from.time().toString("HH:mm")
         s.quiet_to = self.quiet_to.time().toString("HH:mm")
         self.save_file()
-        if wake:
-            self.chat.wake()
 
     def save(self) -> None:
         if self.attempt(self._apply):

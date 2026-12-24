@@ -213,6 +213,9 @@ class Desk(QObject):
         else:
             self.show_status()
 
+    def _ai_name(self) -> str:
+        return getattr(self.chat, "app_name", "LM Studio or Ollama")
+
     def _for_chat(self, line: str) -> bool:
         return bool(self.chat and self.chat.ready and not INSTANT.match(line))
 
@@ -226,7 +229,7 @@ class Desk(QObject):
             if self.chat.send(line):
                 self.window.quick.clear()
         elif line.endswith("?"):
-            self.window.status.setText("I need LM Studio running to answer questions.")
+            self.window.status.setText(f"I need {self._ai_name()} running to answer questions.")
             self.status_hold = 6
             if self.chat:
                 self.chat.wake()
