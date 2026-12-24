@@ -64,7 +64,7 @@ MIGRATIONS: list[tuple[str, ...]] = [
             updated_at TEXT NOT NULL)""",
         """INSERT INTO chats SELECT 1, 'Earlier messages',
             COALESCE((SELECT value FROM meta WHERE key = 'chat_summary'), ''), MAX(created_at)
-            FROM messages HAVING COUNT(*) > 0""",
+            FROM messages GROUP BY NULL""",  # one row, or none without messages
         "ALTER TABLE messages ADD COLUMN chat_id INTEGER REFERENCES chats(id) ON DELETE CASCADE",
         "UPDATE messages SET chat_id = 1",
         "CREATE INDEX messages_chat ON messages(chat_id)",
