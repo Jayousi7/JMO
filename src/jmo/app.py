@@ -7,28 +7,38 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QLockFile
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from jmo.agent.lmstudio_client import DEFAULT_URL, LMStudioClient
-from jmo.db import connect
+from jmo.agent.lmstudio_cli import LMStudio
+from jmo.agent.ollama_app import Ollama
+from jmo.agent.providers import ADDRESSES, AIClient
 from jmo.platform.desktop import data_dir, prepare_environment
+from jmo.platform.presence import Presence
 from jmo.platform.remote import Remote, send_toggle
+from jmo.platform.shortcut import Shortcuts
 from jmo.services.alarms import AlarmsService
+from jmo.services.backup import BackupService
+from jmo.services.briefing import BriefingService
 from jmo.services.care import CareService
 from jmo.services.computer import Computer
 from jmo.services.focus import FocusService
+from jmo.services.friendship import FriendshipService
 from jmo.services.memory import MemoryService
 from jmo.services.notes import NotesService
 from jmo.services.tasks import TasksService
 from jmo.services.voice import Transcriber
 from jmo.settings import Settings
+from jmo.ui.backups import BackupKeeper, BackupRow, open_data
 from jmo.ui.brain import Brain
 from jmo.ui.customize import CustomizeDialog
 from jmo.ui.desk import Desk
+from jmo.ui.friend import Friend
 from jmo.ui.panels.chat import ChatPage
 from jmo.ui.panels.chats import ChatsPage
 from jmo.ui.panels.find import FindPage
 from jmo.ui.panels.memory import MemoryPage
+from jmo.ui.panels.models import ModelsPage
 from jmo.ui.panels.settings import SettingsPage
 from jmo.ui.pet_window import PetWindow
 from jmo.ui.shortcut import Shortcut, ShortcutRow
@@ -76,17 +86,22 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(False)
 
     folder = data_dir()
+    lock = QLockFile(str(folder / "jmo.lock"))
+    lock.setStaleLockTime(0)
+    if not lock.tryLock(100):
+        QMessageBox.information(None, "JMO", "JMO is already running.")
+        return 0
+    backups = BackupService(folder)
+    try:
+        conn = open_data(backups)  # may restore a backup, so before the settings
+    except (sqlite3.Error, OSError, RuntimeError) as e:
+        QMessageBox.critical(None, "JMO", f"Can't open your notes and alarms: {e}")
+        return 1
     try:
         settings = Settings.load(folder / "settings.json")
-        skin = Skin(args.skin, settings.style, settings.colors)
+        skin = Skin(args.skin, settings.style, settings.colors, settings.outfit)
     except SkinError as e:
         QMessageBox.critical(None, "JMO", str(e))
-        return 1
-
-    try:
-        conn = connect(folder / "jmo.db")
-    except (sqlite3.Error, OSError) as e:
-        QMessageBox.critical(None, "JMO", f"Can't open your notes and alarms: {e}")
         return 1
 
     def now() -> datetime:
@@ -94,11 +109,6 @@ def main() -> int:
 
     set_mode(settings.theme)
     app.setWindowIcon(skin.icon())
-    lock = QLockFile(str(folder / "jmo.lock"))
-    lock.setStaleLockTime(0)
-    if not lock.tryLock(100):
-        QMessageBox.information(None, "JMO", "JMO is already running.")
-        return 0
     path = folder / "settings.json"
 
     def save() -> None:
@@ -114,6 +124,7 @@ def main() -> int:
             save()
 
     pet = PetWindow(skin, settings)
+    friendship = FriendshipService(conn, now)
     editor: CustomizeDialog | None = None
 
     def customize() -> None:
@@ -122,7 +133,7 @@ def main() -> int:
             editor.raise_()
             editor.activateWindow()
             return
-        editor = CustomizeDialog(pet.skin, settings, first_run=False)
+        editor = CustomizeDialog(pet.skin, settings, first_run=False, friendship=friendship)
         editor.finished.connect(customized)
         editor.show()
 
@@ -134,6 +145,7 @@ def main() -> int:
             tray.setIcon(pet.skin.icon())
             desk.apply_theme()
             save()
+            refresh_shortcuts()
             pet.play("proud")
             pet.say(greeting())
         editor.deleteLater()
@@ -143,6 +155,15 @@ def main() -> int:
         return f"{settings.name}, reporting for duty!" if settings.name else "Reporting for duty!"
 
     pet.changed.connect(save)
+    shortcuts = Shortcuts(folder)
+
+    def refresh_shortcuts() -> None:
+        try:
+            shortcuts.refresh(pet.skin)
+        except OSError as e:
+            print(f"Could not update the shortcuts: {e}", file=sys.stderr)
+
+    refresh_shortcuts()
 
     def restyle() -> None:
         set_mode(settings.theme)
@@ -151,24 +172,35 @@ def main() -> int:
     core = (NotesService(conn, now), TasksService(conn, now), AlarmsService(conn, now),
             FocusService(conn, now))
     memory = MemoryService(conn, now)
+    starters = {"lmstudio": LMStudio(), "ollama": Ollama()}
+    if not settings.ai_app:  # not chosen yet: Ollama only if it is the one that is here
+        here = {app: s.can_start(ADDRESSES[app]) for app, s in starters.items()}
+        only_ollama = here["ollama"] and not here["lmstudio"] and not settings.ai_model
+        settings.ai_app = "ollama" if only_ollama else "lmstudio"
     try:
-        client = LMStudioClient(settings.ai_url, settings.ai_model)
+        client = AIClient(settings.ai_app, settings.chat_url)
     except ValueError:
-        settings.ai_url = DEFAULT_URL
-        client = LMStudioClient(settings.ai_url, settings.ai_model)
+        settings.chat_url = ADDRESSES[settings.ai_app]
+        client = AIClient(settings.ai_app, settings.chat_url)
     computer = Computer()
     brain = Brain(client, *core, memory, now, lambda: settings.name, computer)
     ai_worker, find_worker = Worker(), Worker()  # a slow folder search must not hold up the chat
-    chat = ChatPage(brain, ai_worker, settings, save)
+    backup_worker = Worker()
+    keeper = BackupKeeper(backups, conn, backup_worker)
+    chat = ChatPage(brain, ai_worker, settings, save, starters)
+    model_worker = Worker()  # a download can take an hour
+    models = ModelsPage(chat, settings, save, model_worker)
     desk = Desk(pet, *core, now, folder, care=CareService(settings, now),
                 extra={"Chat": chat, "Chats": ChatsPage(memory, now), "Find": FindPage(computer, find_worker),
-                       "Memory": MemoryPage(memory),
+                       "Memory": MemoryPage(memory), "Models": models,
                        "Settings": SettingsPage(
-                           settings, save, client, pet=pet, customize=lambda: customize(),
+                           settings, save, pet=pet, customize=lambda: customize(),
                            on_bar=lambda on: desk.window.set_hover(on),
-                           on_look=lambda: restyle(), chat=chat,
-                           on_memory=lambda: desk.open("Memory"))},
-                computer=computer, worker=find_worker, hover=settings.top_bar)
+                           on_look=lambda: restyle(),
+                           on_memory=lambda: desk.open("Memory"), on_models=lambda: desk.open("Models"),
+                           backups=BackupRow(keeper, app.quit), shortcuts=shortcuts)},
+                computer=computer, worker=find_worker, hover=settings.top_bar,
+                briefing=BriefingService(conn, settings, *core[1:], now, Presence(QCursor.pos).idle))
     shortcut = Shortcut(settings, desk.window.call)
     shortcut.start()
     remote = Remote(folder)
@@ -191,6 +223,9 @@ def main() -> int:
     pet.show()
     pet.say(shortcut.error or greeting())
     desk.start(lambda title, text: tray.showMessage(title, text, pet.skin.icon()))
+    keeper.start(lambda mood, text: (desk.react(mood, text), desk.notify("JMO", text)))
+    friend = Friend(desk, friendship)
+    friend.start()
     try:
         return app.exec()
     finally:
@@ -198,8 +233,13 @@ def main() -> int:
         remote.close()
         voice.close()
         voice_worker.close()
+        keeper.timer.stop()
+        friend.timer.stop()
         desk.close()
         brain.close()
         ai_worker.close()
         find_worker.close()
+        backup_worker.close()
+        models.cancel_install()
+        model_worker.close()
         conn.close()

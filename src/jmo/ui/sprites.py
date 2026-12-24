@@ -1,7 +1,8 @@
 """Loads a skin folder: skin.json plus a sheet with one row per state.
 
 Optional skin.json keys: "styles" (label -> alternative sheet) and "palette"
-(part -> [base, light, dark] colors in the sheet that the user may change).
+(part -> [base, light, dark] colors in the sheet that the user may change), "outfits"
+(label -> see-through sheet of the same layout, drawn on top of every style).
 """
 
 import json
@@ -10,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QColor, QIcon, QImage, QPixmap, QTransform
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap, QTransform
 
 DEFAULT_SKIN = Path(__file__).resolve().parents[1] / "skins" / "robot"
 
@@ -28,7 +29,7 @@ class Animation:
 
 class Skin:
     def __init__(self, folder: Path = DEFAULT_SKIN, style: str = "",
-                 colors: dict[str, str] | None = None):
+                 colors: dict[str, str] | None = None, outfit: str = ""):
         self.folder, self.colors = folder, dict(colors or {})
         try:
             meta = json.loads((folder / "skin.json").read_text(encoding="utf-8"))
@@ -40,6 +41,10 @@ class Skin:
             if sheet.isNull() or self.size <= 0:
                 raise SkinError(f"Can't read the sprite sheet in {folder}")
             sheet = self._recolor(sheet, colors or {})
+            self.outfits = dict(meta.get("outfits") or {})
+            self.outfit = outfit if outfit in self.outfits else ""
+            if self.outfit:
+                sheet = self._dress(sheet, folder / self.outfits[self.outfit])
             self.states = {k: self._cut(sheet, k, v) for k, v in meta["states"].items()}
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             raise SkinError(f"Can't load the skin in {folder}: {e}") from e
@@ -47,8 +52,19 @@ class Skin:
             raise SkinError("A skin needs at least an 'idle' state")
         self._cache: dict[tuple, QPixmap] = {}
 
-    def variant(self, style: str, colors: dict[str, str]) -> "Skin":
-        return Skin(self.folder, style, colors)
+    def variant(self, style: str, colors: dict[str, str], outfit: str | None = None) -> "Skin":
+        return Skin(self.folder, style, colors, self.outfit if outfit is None else outfit)
+
+    def _dress(self, sheet: QImage, file: Path) -> QImage:
+        """Put the outfit on every frame; a missing picture just means no outfit."""
+        clothes = QImage(str(file))
+        if clothes.isNull():
+            return sheet
+        sheet = sheet.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        painter = QPainter(sheet)
+        painter.drawImage(0, 0, clothes)
+        painter.end()
+        return sheet
 
     def _recolor(self, sheet: QImage, colors: dict[str, str]) -> QImage:
         swap = {}

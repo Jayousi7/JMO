@@ -8,7 +8,8 @@ from __future__ import annotations
 import http.client
 import json
 import threading
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -87,6 +88,9 @@ class ThinkFilter:
 
 
 class LMStudioClient:
+    start_timeout = 60.0  # it looks the model up online first
+    poll_seconds = 1.0
+
     def __init__(self, base_url: str = DEFAULT_URL, model: str = "", *,
                  connect_timeout: float = 3.0, read_timeout: float = 300.0):
         """read_timeout is the longest silence allowed; loading a model counts as silence."""
@@ -110,21 +114,61 @@ class LMStudioClient:
 
     def list_models(self) -> list[str]:
         """Models that can chat. Blocks for up to a few seconds."""
-        connection = self._connect(self.connect_timeout)
         try:
-            connection.request("GET", f"{self._prefix}/models")
+            names = [m["id"] for m in self._ask("GET", f"{self._prefix}/models")["data"]]
+        except (KeyError, TypeError) as e:
+            raise OllamaResponseError("LM Studio returned an unreadable model list.") from e
+        return [n for n in names if isinstance(n, str) and "embed" not in n.lower()]
+
+    def install(self, name: str, report: Callable[[int, int], None], cancel: CancelFlag) -> None:
+        """Let LM Studio download a model. report gets the bytes done and in total.
+
+        LM Studio has no way to stop a download from here: cancel only stops watching it.
+        """
+        base = f"{self._prefix.removesuffix('/v1')}/api/v1/models/download"
+        try:
+            job = self._ask("POST", base, {"model": name}, self.start_timeout)
+        except OllamaResponseError as e:
+            if "error 404" in str(e) and "model" not in str(e).lower():
+                raise OllamaResponseError("This LM Studio can't download for me. Update it, or "
+                                          "download the model in LM Studio itself.") from e
+            raise
+        id, misses = str(job.get("job_id") or ""), 0
+        while job.get("status") not in ("completed", "already_downloaded"):
+            if job.get("status") not in ("downloading", "paused"):
+                raise OllamaResponseError(f"LM Studio couldn't download {name}.")
+            report(_number(job.get("downloaded_bytes")), _number(job.get("total_size_bytes")))
+            for _ in range(10):
+                if cancel.is_set():
+                    raise OllamaCancelled("Cancelled.")
+                time.sleep(self.poll_seconds / 10)
+            try:
+                job, misses = self._ask("GET", f"{base}/status/{quote(id, safe='')}"), 0
+            except OllamaError:
+                misses += 1  # a busy moment is no reason to give up on a long download
+                if misses == 10:
+                    raise
+
+    def _ask(self, method: str, path: str, body: dict | None = None,
+             timeout: float | None = None) -> dict:
+        connection = self._connect(timeout or self.connect_timeout)
+        try:
+            connection.request(method, path, body=json.dumps(body).encode() if body else None,
+                               headers={"Content-Type": "application/json"} if body else {})
             response = connection.getresponse()
-            body = response.read()
-            if response.status != 200:
-                raise self._http_error(response.status, body)
-            names = [m["id"] for m in json.loads(body)["data"]]
+            data = response.read()
+            if response.status not in (200, 201, 202):
+                raise self._http_error(response.status, data)
+            out = json.loads(data)
         except (OSError, http.client.HTTPException) as e:
             raise self._translate(e) from e
-        except (ValueError, KeyError, TypeError) as e:
-            raise OllamaResponseError("LM Studio returned an unreadable model list.") from e
+        except ValueError as e:
+            raise OllamaResponseError("LM Studio gave an unreadable answer.") from e
         finally:
             connection.close()
-        return [n for n in names if isinstance(n, str) and "embed" not in n.lower()]
+        if not isinstance(out, dict):
+            raise OllamaResponseError("LM Studio gave an unreadable answer.")
+        return out
 
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None,
              cancel: CancelFlag | None = None) -> Iterator[ChatChunk]:
@@ -223,6 +267,10 @@ class LMStudioClient:
 def _detail(data: dict) -> str:
     error = data.get("error")
     return str(error.get("message") if isinstance(error, dict) else error or "no details")[:300]
+
+
+def _number(value: Any) -> int:
+    return int(value) if isinstance(value, int | float) else 0
 
 
 def _arguments(text: str) -> Any:

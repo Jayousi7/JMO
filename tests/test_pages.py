@@ -25,17 +25,12 @@ class FakeClient:
     model = ""
 
     def __init__(self):
-        self.script, self.down, self.url = [], False, ""
+        self.script, self.down = [], False
 
     def list_models(self):
         if self.down:
             raise OllamaNotRunning("LM Studio's server isn't answering.")
         return ["alpha", "beta"]
-
-    def configure(self, url):
-        if "bad" in url:
-            raise ValueError("That is not a valid address")
-        self.url = url
 
     def chat(self, messages, tools=None, cancel=None):
         reply = self.script.pop(0) if self.script else "ok"
@@ -108,11 +103,12 @@ def test_stop_and_server_down(world, chat, qtbot):
     world.client.down = True
     chat.refresh()
     qtbot.waitUntil(lambda: "LM Studio" in chat.connection.text() and not chat.checking)
-    assert chat.models.count() == 0
+    assert chat.names == []
 
 
-def test_model_choice_is_saved(world, chat):
-    chat._choose("beta")
+def test_model_choice_is_saved(world, chat, qtbot):
+    chat.choose("beta")
+    qtbot.waitUntil(lambda: not chat.checking)
     assert world.settings.ai_model == world.client.model == "beta" and world.saves
 
 
@@ -135,17 +131,13 @@ def test_settings_page(world, qtbot):
     state = SimpleNamespace(on=False)
     startup = SimpleNamespace(is_enabled=lambda: state.on,
                               set_enabled=lambda on: setattr(state, "on", on))
-    page = SettingsPage(world.settings, world.save, world.client, startup)
+    page = SettingsPage(world.settings, world.save, startup)
     qtbot.addWidget(page)
     page.water.setValue(0)
+    page.briefing.setChecked(False)
     page.autostart.setChecked(True)
-    page.ai_url.setText("bad")
     page.save()
-    assert page.error.text() and not state.on and world.settings.water_minutes == 60
-    page.ai_url.setText("127.0.0.1:5555")
-    page.save()
-    assert state.on and world.settings.water_minutes == 0
-    assert world.client.url == world.settings.ai_url == "127.0.0.1:5555"
+    assert state.on and world.settings.water_minutes == 0 and not world.settings.briefing
 
 
 

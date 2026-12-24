@@ -265,6 +265,8 @@ class FakeChat(Page):
     def connect_model(self):
         self.looked += 1
 
+    wake = connect_model
+
     def send(self, text):
         self.sent.append(text)
         return True

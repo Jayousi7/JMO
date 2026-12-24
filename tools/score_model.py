@@ -1,4 +1,4 @@
-"""Score a model in LM Studio on tests/agent_phrases.json.
+"""Score a model in LM Studio or Ollama on tests/agent_phrases.json.
 
     python tools/score_model.py                 # first chat model found
     python tools/score_model.py --model NAME --limit 10
@@ -15,9 +15,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from jmo.agent.lmstudio_client import DEFAULT_URL, LMStudioClient
 from jmo.agent.loop import AgentLoop, Failed, ToolFinished, ToolStarted
 from jmo.agent.ollama_client import OllamaError
+from jmo.agent.providers import ADDRESSES, APPS, make_client
 from jmo.agent.tools import ToolRegistry
 from jmo.db import connect
 from jmo.services.alarms import AlarmsService
@@ -138,18 +138,20 @@ def run_case(client, data, case):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", default=DEFAULT_URL)
+    parser.add_argument("--app", choices=APPS, default="lmstudio")
+    parser.add_argument("--url")
     parser.add_argument("--model")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--at-once", type=int, default=2, help="phrases to ask at the same time")
     args = parser.parse_args()
-    client = LMStudioClient(args.url)
+    url = args.url or ADDRESSES[args.app]
+    client = make_client(args.app, url)
     try:
         models = client.list_models()
     except OllamaError as e:
         sys.exit(str(e))
     if not models and not args.model:
-        sys.exit("LM Studio has no chat model yet.")
+        sys.exit(f"{APPS[args.app]} has no chat model yet.")
     client.model = args.model or models[0]
     data = json.loads(PHRASES.read_text(encoding="utf-8"))
     cases, passed, start = data["cases"][: args.limit], 0, time.monotonic()
@@ -157,8 +159,7 @@ def main():
 
     def ask(case):
         began = time.monotonic()
-        own = LMStudioClient(args.url)
-        own.model = client.model
+        own = make_client(args.app, url, client.model)
         return case, *run_case(own, data, case), time.monotonic() - began
 
     with ThreadPoolExecutor(max(1, args.at_once)) as pool:

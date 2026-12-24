@@ -26,6 +26,14 @@
       "#2f7f86"
     ]
   },
+  "outfits": {
+    "Scarf": "scarf.png",
+    "Bow tie": "bow_tie.png",
+    "Headphones": "headphones.png",
+    "Flower crown": "flower_crown.png",
+    "Party hat": "party_hat.png",
+    "Tiny cape": "tiny_cape.png"
+  },
   "states": {
     "idle": {
       "row": 0,
@@ -97,6 +105,24 @@
       "row": 11,
       "frames": 4,
       "ms": 220,
+      "loop": true
+    },
+    "stretch": {
+      "row": 12,
+      "frames": 8,
+      "ms": 200,
+      "loop": true
+    },
+    "juggle": {
+      "row": 13,
+      "frames": 8,
+      "ms": 130,
+      "loop": true
+    },
+    "spin": {
+      "row": 14,
+      "frames": 8,
+      "ms": 110,
       "loop": true
     }
   }

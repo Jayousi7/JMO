@@ -10,6 +10,7 @@ from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from jmo.platform.desktop import fullscreen_app
 from jmo.services.care import LINES
 from jmo.services.quick import Quick, parse
+from jmo.ui.briefer import Briefer
 from jmo.ui.commands import BY_NAME, CommandsPage, split
 from jmo.ui.panels import friendly
 from jmo.ui.panels.alarms import AlarmsPage
@@ -27,11 +28,12 @@ INSTANT = re.compile(r"\s*(?:(?:note|task|todo)\s*:|focus(?: \d+)?(?: ?min(?:ute
 class Desk(QObject):
     def __init__(self, pet, notes, tasks, alarms, focus, now, folder: Path, chime=None,
                  extra=None, care=None, hover=True,
-                 computer=None, worker=None):
+                 computer=None, worker=None, briefing=None):
         super().__init__()
         self.pet, self.alarms, self.focus, self.now = pet, alarms, focus, now
         self.chime = chime or Chime(folder)
         self.care, self.computer, self.worker = care, computer, worker
+        self.briefer = Briefer(self, briefing) if briefing else None
         self.status_hold = 0  # seconds to leave a message in the bar
         self.notify = lambda title, text: None
         self.ringing: dict[int, str] = {}
@@ -50,7 +52,7 @@ class Desk(QObject):
         if self.chat:
             self.chat.asked.connect(lambda: self.open("Chat"))
             self.window.hold = lambda: self.chat.request is not None
-            self.window.slid_open.connect(self._look_for_ai)
+            self.window.slid_open.connect(lambda: self.chat.connect_model())
             self.window.resume = lambda: "Chat" if self.chat.recent() else ""
             self.chat.grew.connect(self.window.fit_page)
             self.chat.launched.connect(self.window.close_bar)
@@ -85,8 +87,9 @@ class Desk(QObject):
     def start(self, notify) -> None:
         self.notify = notify
         self.window.start()
+        if self.chat:
+            self.chat.wake()
         self.show_status()
-        self._look_for_ai()
         self.timer.start()
 
     def close(self) -> None:
@@ -170,6 +173,8 @@ class Desk(QObject):
             self._open_or_find(Quick(name, rest))
         elif name == "focus":
             self._focus_command(rest)
+        elif name == "today" and self.briefer:
+            self.briefer.show_now()
         elif name in ("tasks", "notes", "alarms", "memory", "settings"):
             self.open(name.capitalize())
         elif self.chat and name == "new":
@@ -208,9 +213,8 @@ class Desk(QObject):
         else:
             self.show_status()
 
-    def _look_for_ai(self) -> None:
-        if self.chat and not self.chat.ready:
-            self.chat.connect_model()
+    def _ai_name(self) -> str:
+        return getattr(self.chat, "app_name", "LM Studio or Ollama")
 
     def _for_chat(self, line: str) -> bool:
         return bool(self.chat and self.chat.ready and not INSTANT.match(line))
@@ -225,9 +229,10 @@ class Desk(QObject):
             if self.chat.send(line):
                 self.window.quick.clear()
         elif line.endswith("?"):
-            self.window.status.setText("I need LM Studio running to answer questions.")
+            self.window.status.setText(f"I need {self._ai_name()} running to answer questions.")
             self.status_hold = 6
-            self._look_for_ai()
+            if self.chat:
+                self.chat.wake()
         else:
             self.quick_add(line)
 
@@ -299,6 +304,8 @@ class Desk(QObject):
             minutes, seconds = divmod(state.remaining_seconds, 60)
             word = "Paused" if state.paused else state.phase.capitalize()
             parts.append(f"{word} {minutes:02}:{seconds:02}")
+        if self.chat and getattr(self.chat, "waking", False):
+            parts.append("Waking up the chat model...")
         rings = [(a.snooze_until or a.next_at, a.label) for a in self.alarms.list()
                  if a.enabled and (a.snooze_until or a.next_at)]
         if rings:
@@ -340,10 +347,13 @@ class Desk(QObject):
         if due:
             self.pages["Alarms"].refresh()
         if self.care:
-            kind = self.care.check(busy=bool(self.ringing) or self.pet.quiet)
+            reading = bool(self.briefer and self.briefer.hold)
+            kind = self.care.check(busy=bool(self.ringing) or self.pet.quiet or reading)
             if kind:
                 self._tell("sleep" if kind == "bedtime" else "happy", LINES[kind], 10000)
         self.window.set_blocked(fullscreen_app())
+        if self.briefer:
+            self.briefer.tick()
         if self.window.opened:
             if self.status_hold:
                 self.status_hold -= 1

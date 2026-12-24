@@ -5,6 +5,7 @@
 
 import shutil
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 
 import PyInstaller.__main__
@@ -45,6 +46,8 @@ def main():
             f"--distpath={BUILD / 'new'}"]
     args += [f"--add-data={SRC / d}:jmo/{d}" for d in ("skins", "ui/icons")]
     args += [f"--exclude-module={m}" for m in UNUSED]
+    if find_spec("pywhispercpp"):  # the optional voice extra
+        args.append("--copy-metadata=pywhispercpp")
     if sys.platform == "win32":
         args.append(f"--icon={BUILD / 'jmo.ico'}")
     PyInstaller.__main__.run(args)
