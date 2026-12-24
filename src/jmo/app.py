@@ -21,6 +21,7 @@ from jmo.services.briefing import BriefingService
 from jmo.services.care import CareService
 from jmo.services.computer import Computer
 from jmo.services.focus import FocusService
+from jmo.services.friendship import FriendshipService
 from jmo.services.memory import MemoryService
 from jmo.services.notes import NotesService
 from jmo.services.tasks import TasksService
@@ -29,6 +30,7 @@ from jmo.ui.backups import BackupKeeper, BackupRow, open_data
 from jmo.ui.brain import Brain
 from jmo.ui.customize import CustomizeDialog
 from jmo.ui.desk import Desk
+from jmo.ui.friend import Friend
 from jmo.ui.panels.chat import ChatPage
 from jmo.ui.panels.chats import ChatsPage
 from jmo.ui.panels.find import FindPage
@@ -84,7 +86,7 @@ def main() -> int:
         return 1
     try:
         settings = Settings.load(folder / "settings.json")
-        skin = Skin(args.skin, settings.style, settings.colors)
+        skin = Skin(args.skin, settings.style, settings.colors, settings.outfit)
     except SkinError as e:
         QMessageBox.critical(None, "JMO", str(e))
         return 1
@@ -109,6 +111,7 @@ def main() -> int:
             save()
 
     pet = PetWindow(skin, settings)
+    friendship = FriendshipService(conn, now)
     editor: CustomizeDialog | None = None
 
     def customize() -> None:
@@ -117,7 +120,7 @@ def main() -> int:
             editor.raise_()
             editor.activateWindow()
             return
-        editor = CustomizeDialog(pet.skin, settings, first_run=False)
+        editor = CustomizeDialog(pet.skin, settings, first_run=False, friendship=friendship)
         editor.finished.connect(customized)
         editor.show()
 
@@ -192,10 +195,13 @@ def main() -> int:
     pet.say(greeting())
     desk.start(lambda title, text: tray.showMessage(title, text, pet.skin.icon()))
     keeper.start(lambda mood, text: (desk.react(mood, text), desk.notify("JMO", text)))
+    friend = Friend(desk, friendship)
+    friend.start()
     try:
         return app.exec()
     finally:
         keeper.timer.stop()
+        friend.timer.stop()
         desk.close()
         brain.close()
         ai_worker.close()

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from jmo.platform import autostart
+from jmo.services.friendship import TRICKS
 from jmo.ui.panels import Page, button
 
 LOOKS = {"Match my system": "system", "Light": "light", "Dark": "dark"}
@@ -79,7 +80,8 @@ class SettingsPage(Page):
             look = QHBoxLayout()
             look.addWidget(button("Change name, colors and style...", customize), 1)
             self.mood_box.addItem("Show a mood")
-            self.mood_box.addItems([s.capitalize() for s in pet.skin.states])
+            self.mood_box.addItems([s.capitalize() for s in pet.skin.states
+                                    if s not in TRICKS])
             self.mood_box.activated.connect(self._show_mood)
             look.addWidget(self.mood_box)
             lines.addLayout(look)
