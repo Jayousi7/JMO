@@ -1,8 +1,9 @@
-# Push a tag such as v0.1.0 to publish. Started by hand, it only builds.
+# Push a tag such as v0.1.0 to publish. Started by hand or from a build/... branch, it only builds.
 name: Release
 on:
   push:
     tags: ["v*"]
+    branches: ["build/**"]
   workflow_dispatch:
 permissions:
   contents: read
