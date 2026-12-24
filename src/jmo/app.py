@@ -10,9 +10,11 @@ from PySide6.QtCore import QLockFile
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
+from jmo.agent.lmstudio_cli import LMStudio
 from jmo.agent.lmstudio_client import DEFAULT_URL, LMStudioClient
 from jmo.platform.desktop import data_dir, prepare_environment
 from jmo.platform.presence import Presence
+from jmo.platform.shortcut import Shortcuts
 from jmo.services.alarms import AlarmsService
 from jmo.services.backup import BackupService
 from jmo.services.briefing import BriefingService
@@ -127,6 +129,7 @@ def main() -> int:
             tray.setIcon(pet.skin.icon())
             desk.apply_theme()
             save()
+            refresh_shortcuts()
             pet.play("proud")
             pet.say(greeting())
         editor.deleteLater()
@@ -136,6 +139,15 @@ def main() -> int:
         return f"{settings.name}, reporting for duty!" if settings.name else "Reporting for duty!"
 
     pet.changed.connect(save)
+    shortcuts = Shortcuts(folder)
+
+    def refresh_shortcuts() -> None:
+        try:
+            shortcuts.refresh(pet.skin)
+        except OSError as e:
+            print(f"Could not update the shortcuts: {e}", file=sys.stderr)
+
+    refresh_shortcuts()
 
     def restyle() -> None:
         set_mode(settings.theme)
@@ -154,7 +166,7 @@ def main() -> int:
     ai_worker, find_worker = Worker(), Worker()  # a slow folder search must not hold up the chat
     backup_worker = Worker()
     keeper = BackupKeeper(backups, conn, backup_worker)
-    chat = ChatPage(brain, ai_worker, settings, save)
+    chat = ChatPage(brain, ai_worker, settings, save, LMStudio())
     desk = Desk(pet, *core, now, folder, care=CareService(settings, now),
                 extra={"Chat": chat, "Chats": ChatsPage(memory, now), "Find": FindPage(computer, find_worker),
                        "Memory": MemoryPage(memory),
@@ -163,7 +175,7 @@ def main() -> int:
                            on_bar=lambda on: desk.window.set_hover(on),
                            on_look=lambda: restyle(), chat=chat,
                            on_memory=lambda: desk.open("Memory"),
-                           backups=BackupRow(keeper, app.quit))},
+                           backups=BackupRow(keeper, app.quit), shortcuts=shortcuts)},
                 computer=computer, worker=find_worker, hover=settings.top_bar,
                 briefing=BriefingService(conn, settings, *core[1:], now, Presence(QCursor.pos).idle))
     app.styleHints().colorSchemeChanged.connect(lambda _: desk.apply_theme())

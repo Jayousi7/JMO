@@ -23,6 +23,7 @@ class Settings:
     theme: str = "system"  # system, light or dark
     ai_url: str = "http://127.0.0.1:1234/v1"
     ai_model: str = ""
+    start_ai: bool = True  # only matters when ai_url is this PC and LM Studio is installed
     water_minutes: int = 60  # 0 turns a reminder off
     stretch_minutes: int = 90
     bedtime_on: bool = False
