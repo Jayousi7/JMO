@@ -1,0 +1,11 @@
+JMO includes these works of others, under their own licenses:
+
+Python                     PSF License            https://www.python.org
+Qt and PySide6             LGPL version 3         https://www.qt.io, https://code.qt.io/cgit/pyside
+platformdirs               MIT                    https://github.com/tox-dev/platformdirs
+pywhispercpp, whisper.cpp  MIT                    https://github.com/absadiki/pywhispercpp
+NumPy                      BSD 3-Clause           https://numpy.org
+SQLite                     public domain          https://sqlite.org
+
+Qt and PySide6 are separate library files in this folder, and you may replace them with your own
+builds. Their license texts are at https://www.gnu.org/licenses/lgpl-3.0.html.

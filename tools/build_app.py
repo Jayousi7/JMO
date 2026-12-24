@@ -38,6 +38,7 @@ def main():
     icon = sheet.crop((0, 0, 48, 48)).resize((240, 240), Image.Resampling.NEAREST)
     canvas = Image.new("RGBA", (256, 256))
     canvas.paste(icon, (8, 8))
+    canvas.save(BUILD / "jmo.png")  # for packaging/make_appimage.sh
     canvas.save(BUILD / "jmo.ico", sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
     launcher = BUILD / "launch_jmo.py"
     launcher.write_text("from jmo.app import main\n\nraise SystemExit(main())\n")
@@ -51,6 +52,7 @@ def main():
     if sys.platform == "win32":
         args.append(f"--icon={BUILD / 'jmo.ico'}")
     PyInstaller.__main__.run(args)
+    shutil.copy(ROOT / "packaging/THIRD-PARTY.txt", BUILD / "new/JMO")
     swap_in(BUILD / "new/JMO", out / "JMO")
     print(f"Built {out / 'JMO'}")
 

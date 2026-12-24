@@ -7,6 +7,7 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QKeySequenceEdit, QLabel, QVBoxLayout, QWidget
 
 from jmo.platform import hotkey
+from jmo.platform.autostart import command
 from jmo.platform.hotkey import HotkeyError
 
 
@@ -49,7 +50,7 @@ class Shortcut:
 
 def toggle_command() -> str:
     frozen = getattr(sys, "frozen", False)
-    return subprocess.list2cmdline([sys.executable, "--toggle"]) if frozen else "jmo --toggle"
+    return subprocess.list2cmdline([*command(), "--toggle"]) if frozen else "jmo --toggle"
 
 
 class ShortcutRow(QWidget):

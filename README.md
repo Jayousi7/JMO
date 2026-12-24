@@ -19,13 +19,15 @@ on your own computer.
 
 ## Install
 
-You need Python 3.12 or newer.
+Get the newest version from the **[download page](https://github.com/Jayousi7/JMO/releases/latest)**.
+You don't need Python or anything else.
 
-    git clone <this repository>
-    cd JMO
-    python -m venv .venv
-    .venv/Scripts/python -m pip install -e .    # Linux: .venv/bin/python
-    .venv/Scripts/python -m jmo
+- **Windows 10 and 11:** run `JMO-Setup.exe`. It needs no administrator rights. The app isn't signed
+  yet, so Windows may warn you: choose **More info > Run anyway**.
+- **Linux (64-bit, from about 2022 on):** download `JMO-x86_64.AppImage`, allow it to run
+  (`chmod +x JMO-x86_64.AppImage`) and open it.
+
+To update, install the newer version the same way. Your notes and settings stay.
 
 For the chat, install [LM Studio](https://lmstudio.ai) or [Ollama](https://ollama.com). Then open
 **Settings > Chat model** in JMO, choose which of the two to use, and pick a model you have or
@@ -52,13 +54,19 @@ box opens your chat, tasks, notes, alarms and settings.
 - **Backups** are made once a day and before an update. Go back to one under
   **Settings > Backups**.
 - **Settings** can also add JMO to the Start menu and desktop, start it when you log in, and change
-  the shortcut. On Wayland, bind a key to `jmo --toggle` in your desktop's keyboard settings.
-- **Voice** is an optional extra: `pip install -e ".[voice]"`, then turn it on in Settings (a 60 MB
-  download). Speech becomes text on your own processor and is never saved.
+  the shortcut. On Wayland, bind a key to the command shown there in your desktop's keyboard settings.
+- **Voice** is off until you turn it on in Settings (a 60 MB download). Speech becomes text on your
+  own processor and is never saved.
 
 ## Develop
 
-    .venv/Scripts/python -m pip install -e ".[dev]"
+You need Python 3.12 or newer.
+
+    git clone https://github.com/Jayousi7/JMO
+    cd JMO
+    python -m venv .venv
+    .venv/Scripts/python -m pip install -e ".[dev,voice]"    # Linux: .venv/bin/python
+    .venv/Scripts/python -m jmo
 
 - Run the tests: `python -m pytest`, or on Ubuntu `bash tools/test_linux.sh`
 - Build a standalone app in `dist/JMO`: `python tools/build_app.py`
@@ -68,3 +76,7 @@ box opens your chat, tasks, notes, alarms and settings.
 - Try things on separate data: `python -m jmo --data <folder>`
 - Custom skin: a folder with `skin.json` and its sheet; start with `python -m jmo --skin <folder>`.
   Optional outfits are see-through sheets with the same layout, listed under `outfits`.
+
+Every push is tested on Windows and Linux. To publish a version, raise `version` in
+`pyproject.toml` and push a tag such as `v0.1.0`: GitHub then builds the installer and the AppImage,
+starts both once, and puts them on the download page.

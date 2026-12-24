@@ -52,3 +52,11 @@ def test_linux_autostart_file(monkeypatch, tmp_path):
     autostart.set_enabled(False)
     autostart.set_enabled(False)
     assert not autostart.is_enabled()
+
+
+def test_a_packaged_app_starts_the_file_the_user_has(monkeypatch):
+    monkeypatch.setattr(autostart.sys, "frozen", True, raising=False)
+    monkeypatch.delenv("APPIMAGE", raising=False)
+    assert autostart.command() == [autostart.sys.executable]
+    monkeypatch.setenv("APPIMAGE", "/home/me/JMO.AppImage")
+    assert autostart.command() == ["/home/me/JMO.AppImage"]

@@ -12,7 +12,8 @@ VALUE = "JMO"
 def command() -> list[str]:
     exe = Path(sys.executable)
     if getattr(sys, "frozen", False):
-        return [str(exe)]
+        # An AppImage unpacks itself somewhere else on every start, so point to the file itself.
+        return [os.environ.get("APPIMAGE") or str(exe)]
     windowless = exe.with_name("pythonw.exe")  # no console window on Windows
     return [str(windowless if windowless.exists() else exe), "-m", "jmo"]
 
