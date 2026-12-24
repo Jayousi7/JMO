@@ -22,7 +22,8 @@ SIZES = {"Small": 2, "Medium": 3, "Large": 4, "Huge": 5}
 
 class SettingsPage(Page):
     def __init__(self, settings, save, client, startup=autostart, pet=None,
-                 customize=None, on_bar=None, on_look=None, chat=None, on_memory=None):
+                 customize=None, on_bar=None, on_look=None, chat=None, on_memory=None,
+                 backups=None):
         super().__init__()
         self.settings, self.save_file, self.client = settings, save, client
         self.on_look = on_look or (lambda: None)
@@ -54,6 +55,9 @@ class SettingsPage(Page):
             form.addRow("Chat model", model)
             form.addRow("", chat.connection)
         form.addRow("LM Studio address", self.ai_url)
+        self.backups = backups
+        if backups:
+            form.addRow("Backups", backups)
         self.wander = QCheckBox("Let the robot roll around")
         self.top_bar = QCheckBox("Slide this bar down when I touch the top of the screen")
         self.briefing = QCheckBox("Tell me what today holds, once a day")
@@ -93,6 +97,8 @@ class SettingsPage(Page):
     def refresh(self) -> None:
         s = self.settings
         self.error.hide()
+        if self.backups:
+            self.backups.refresh()
         self.autostart.setChecked(self.startup.is_enabled())
         self.ai_url.setText(s.ai_url)
         self.wander.setChecked(s.wander)

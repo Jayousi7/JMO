@@ -25,6 +25,9 @@ Alarms ring only while JMO is running;
 ones missed while the PC was asleep or JMO was closed are reported afterwards. Click the robot
 to snooze.
 
+JMO backs up your notes, tasks, alarms, chats and settings once a day, and before an update. Go
+back to one under **Settings > Backups**; it is put back the next time JMO starts.
+
 - Redraw the sprites: `python tools/make_sprites.py`
 - Score a chat model running in LM Studio: `python tools/score_model.py`
 - Build a standalone app in `dist/JMO`: `python tools/build_app.py`

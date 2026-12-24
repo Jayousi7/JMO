@@ -11,10 +11,10 @@ from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from jmo.agent.lmstudio_client import DEFAULT_URL, LMStudioClient
-from jmo.db import connect
 from jmo.platform.desktop import data_dir, prepare_environment
 from jmo.platform.presence import Presence
 from jmo.services.alarms import AlarmsService
+from jmo.services.backup import BackupService
 from jmo.services.briefing import BriefingService
 from jmo.services.care import CareService
 from jmo.services.computer import Computer
@@ -23,6 +23,7 @@ from jmo.services.memory import MemoryService
 from jmo.services.notes import NotesService
 from jmo.services.tasks import TasksService
 from jmo.settings import Settings
+from jmo.ui.backups import BackupKeeper, BackupRow, open_data
 from jmo.ui.brain import Brain
 from jmo.ui.customize import CustomizeDialog
 from jmo.ui.desk import Desk
@@ -68,6 +69,17 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(False)
 
     folder = data_dir()
+    lock = QLockFile(str(folder / "jmo.lock"))
+    lock.setStaleLockTime(0)
+    if not lock.tryLock(100):
+        QMessageBox.information(None, "JMO", "JMO is already running.")
+        return 0
+    backups = BackupService(folder)
+    try:
+        conn = open_data(backups)  # may restore a backup, so before the settings
+    except (sqlite3.Error, OSError, RuntimeError) as e:
+        QMessageBox.critical(None, "JMO", f"Can't open your notes and alarms: {e}")
+        return 1
     try:
         settings = Settings.load(folder / "settings.json")
         skin = Skin(args.skin, settings.style, settings.colors)
@@ -75,22 +87,11 @@ def main() -> int:
         QMessageBox.critical(None, "JMO", str(e))
         return 1
 
-    try:
-        conn = connect(folder / "jmo.db")
-    except (sqlite3.Error, OSError) as e:
-        QMessageBox.critical(None, "JMO", f"Can't open your notes and alarms: {e}")
-        return 1
-
     def now() -> datetime:
         return datetime.now().astimezone()
 
     set_mode(settings.theme)
     app.setWindowIcon(skin.icon())
-    lock = QLockFile(str(folder / "jmo.lock"))
-    lock.setStaleLockTime(0)
-    if not lock.tryLock(100):
-        QMessageBox.information(None, "JMO", "JMO is already running.")
-        return 0
     path = folder / "settings.json"
 
     def save() -> None:
@@ -151,6 +152,8 @@ def main() -> int:
     computer = Computer()
     brain = Brain(client, *core, memory, now, lambda: settings.name, computer)
     ai_worker, find_worker = Worker(), Worker()  # a slow folder search must not hold up the chat
+    backup_worker = Worker()
+    keeper = BackupKeeper(backups, conn, backup_worker)
     chat = ChatPage(brain, ai_worker, settings, save)
     desk = Desk(pet, *core, now, folder, care=CareService(settings, now),
                 extra={"Chat": chat, "Chats": ChatsPage(memory, now), "Find": FindPage(computer, find_worker),
@@ -159,7 +162,8 @@ def main() -> int:
                            settings, save, client, pet=pet, customize=lambda: customize(),
                            on_bar=lambda on: desk.window.set_hover(on),
                            on_look=lambda: restyle(), chat=chat,
-                           on_memory=lambda: desk.open("Memory"))},
+                           on_memory=lambda: desk.open("Memory"),
+                           backups=BackupRow(keeper, app.quit))},
                 computer=computer, worker=find_worker, hover=settings.top_bar,
                 briefing=BriefingService(conn, settings, *core[1:], now, Presence(QCursor.pos).idle))
     app.styleHints().colorSchemeChanged.connect(lambda _: desk.apply_theme())
@@ -175,11 +179,14 @@ def main() -> int:
     pet.show()
     pet.say(greeting())
     desk.start(lambda title, text: tray.showMessage(title, text, pet.skin.icon()))
+    keeper.start(lambda mood, text: (desk.react(mood, text), desk.notify("JMO", text)))
     try:
         return app.exec()
     finally:
+        keeper.timer.stop()
         desk.close()
         brain.close()
         ai_worker.close()
         find_worker.close()
+        backup_worker.close()
         conn.close()
