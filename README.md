@@ -30,8 +30,8 @@ You need Python 3.12 or newer.
 For the chat, install [LM Studio](https://lmstudio.ai) or [Ollama](https://ollama.com). Then open
 **Settings > Chat model** in JMO, choose which of the two to use, and pick a model you have or
 install one from the list. JMO starts the app by itself when it is on the same computer. It is
-tested most with Gemma 4 12B, which wants a graphics card with about 10 GB of memory; the list has
-smaller models too, but they make more mistakes.
+tested most with Gemma 4 12B, on a graphics card with 12 GB of memory. The list has smaller models
+too, but expect more mistakes from them.
 
 ## Use
 

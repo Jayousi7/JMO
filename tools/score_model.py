@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from jmo.agent.loop import AgentLoop, Failed, ToolFinished, ToolStarted
+from jmo.agent.loop import AgentLoop, Failed, ToolFinished
 from jmo.agent.ollama_client import OllamaError
 from jmo.agent.providers import ADDRESSES, APPS, make_client
 from jmo.agent.tools import ToolRegistry
@@ -101,15 +101,12 @@ def run_case(client, data, case):
             services[3].pause()
     registry = ToolRegistry(*services, now=lambda: at,
                             computer=FakeComputer(data["setup"]))
-    pending, calls, failures = [], [], []
+    calls, failures = [], []
 
     def on_event(event):
-        if isinstance(event, ToolStarted):
-            pending.append(event.arguments)
-        elif isinstance(event, ToolFinished):
-            arguments = pending.pop()
+        if isinstance(event, ToolFinished):
             if event.ok:
-                calls.append((event.name, registry.prepare(event.name, arguments).arguments))
+                calls.append((event.name, event.arguments))
         elif isinstance(event, Failed):
             failures.append(event.message)
 
