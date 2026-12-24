@@ -183,7 +183,8 @@ class ChatPage(Page):
             # Looking things up is not worth a line; changes and failures are.
             name = event.name.replace("_", " ")
             if not event.ok:
-                self.log.add("hint", f"✗ {name}: {event.error}")
+                if event.error:
+                    self.log.add("hint", f"✗ {name}: {event.error}")
             elif not name.endswith(("list", "find", "recall")):
                 self.log.add("hint", f"✓ {DID.get(event.name, name)}")
             self.answering = False

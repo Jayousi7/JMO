@@ -309,3 +309,31 @@ def test_the_model_is_told_that_a_lookup_changed_nothing(bench):
     bench.say("done with the plants", [("task_list", {})], [("task_complete", {"id": task.id})], "Ok")
     looked, completed = (bench.client.requests[i][0][-1]["content"] for i in (1, 2))
     assert "nothing has been changed" in looked and "nothing has been changed" not in completed
+
+
+def test_a_wrong_repeat_is_fixed_and_the_model_is_told(bench):
+    bench.say(
+        "alarm at 9:30pm on Monday, call mum",
+        [("alarm_add", {"time": "21:30", "days": ["monday"], "label": "call mum"})],
+        "Set for Monday.",
+    )
+    [alarm] = bench.alarms.list()
+    assert (alarm.date, alarm.days, alarm.label) == ("2026-02-02", [], "call mum")
+    result = bench.client.requests[1][0][-1]["content"]
+    assert '"corrected"' in result and "Monday 2026-02-02 only" in result
+    assert bench.finished()[0].arguments["date"].isoformat() == "2026-02-02"
+
+
+def test_a_call_sent_back_is_silent_and_may_be_insisted_on(bench):
+    call = [("alarm_add", {"time": "07:00", "days": ["daily"]})]
+    bench.say("wake me at 7", call, call, "Done.")
+    assert [(e.ok, e.error) for e in bench.finished()] == [(False, ""), (True, "")]
+    assert "not saved yet" in bench.client.requests[1][0][-1]["content"]
+    assert [a.days for a in bench.alarms.list()] == [list(range(7))]
+
+
+def test_the_check_sees_the_messages_before(bench):
+    bench.say("I want a weekly alarm for the bins", "Which day and time?")
+    call = [("alarm_add", {"time": "19:00", "days": ["monday"], "label": "bins"})]
+    bench.say("Monday at 7pm", call, "Done.")
+    assert [a.days for a in bench.alarms.list()] == [[0]]

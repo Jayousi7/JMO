@@ -5,11 +5,12 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
 from jmo.agent import prompt
+from jmo.agent.check import Checker, SentBack
 from jmo.agent.ollama_client import CancelFlag, OllamaCancelled, OllamaError, ToolCall
 from jmo.agent.tools import ToolError, ToolRegistry, as_data_block, error_text
 
@@ -26,6 +27,10 @@ LOOKUPS = ("note_find", "task_list", "alarm_list", "recall", "folder_find")
 LOOKED_ONLY = (
     "\nThis was only a lookup: nothing has been changed, finished, opened or deleted. If the user "
     "wants that, call the tool for it now, before you answer."
+)
+CALL_AGAIN = (
+    "\nThis is a normal check, not a problem. Make the call again now, before you write anything. "
+    "Do not apologise or ask the user about it."
 )
 
 
@@ -45,7 +50,8 @@ class ToolFinished:
     name: str
     ok: bool
     data: Any = None  # plain data from the service when ok
-    error: str = ""
+    error: str = ""  # empty when the call only went back to the model for a correction
+    arguments: dict[str, Any] | None = None  # what was really used, when ok
 
 
 @dataclass(frozen=True)
@@ -66,6 +72,7 @@ Event = TextDelta | ToolStarted | ToolFinished | Done | Failed
 @dataclass
 class _Turn:
     cancel: CancelFlag
+    checker: Checker = field(default_factory=lambda: Checker(""))
     text: str = ""
     succeeded: list[str] = field(default_factory=list)
     finished_once: set[str] = field(default_factory=set)
@@ -136,6 +143,7 @@ class AgentLoop:
 
     def _converse(self, user_text: str, turn: _Turn) -> None:
         messages = self._main(lambda: self._opening_messages(user_text))
+        turn.checker = Checker(user_text, [m["content"] for m in messages[1:-1]])
         schemas = self._registry.schemas()
         for _ in range(MAX_TOOL_ROUNDS):
             reply, calls = self._ask(messages, schemas, turn)
@@ -200,22 +208,33 @@ class AgentLoop:
         """Run one call and return the message for the model. Emits a started/finished pair."""
         self._on_event(ToolStarted(call.name, call.arguments))
         try:
-            data = self._execute(call, turn)
+            data, arguments, changed = self._execute(call, turn)
         except OllamaCancelled:
             self._on_event(ToolFinished(call.name, False, error="Cancelled."))
             raise
+        except SentBack as error:
+            self._on_event(ToolFinished(call.name, False))
+            return _failure(error_text(error)) + CALL_AGAIN
         except Exception as error:  # noqa: BLE001 - _readable logs the unexpected ones
             message = _readable(error)
             self._on_event(ToolFinished(call.name, False, error=message))
             return _failure(message)
         turn.succeeded.append(call.name)
-        self._on_event(ToolFinished(call.name, True, data=data))
-        result = as_data_block("tool_result", {"ok": True, "data": data})
+        self._on_event(ToolFinished(call.name, True, data=data, arguments=arguments))
+        outcome = {"ok": True, "data": data}
+        if changed:
+            outcome["corrected"] = f"{changed} Tell the user what was really saved."
+        result = as_data_block("tool_result", outcome)
         # Small models look something up and then claim to have changed it.
         return result + LOOKED_ONLY if call.name in LOOKUPS else result
 
-    def _execute(self, call: ToolCall, turn: _Turn) -> Any:
+    def _execute(self, call: ToolCall, turn: _Turn) -> tuple[Any, dict[str, Any], str]:
+        """Return the result, the arguments that were used and what was corrected in them."""
         prepared = self._registry.prepare(call.name, call.arguments)
+        arguments, changed = turn.checker.review(
+            call.name, prepared.arguments, self._now().replace(tzinfo=None)
+        )
+        prepared = replace(prepared, arguments=arguments)
         tool = prepared.tool
         fingerprint = f"{tool.name} {sorted(prepared.arguments.items())}"
         if tool.once and fingerprint in turn.finished_once:
@@ -228,7 +247,7 @@ class AgentLoop:
                 raise OllamaCancelled("Cancelled.")
         data = self._main(prepared.run) if tool.main_thread else prepared.run()
         turn.finished_once.add(fingerprint)
-        return data
+        return data, arguments, changed
 
     def _main[T](self, function: Callable[[], T]) -> T:
         """Run on the main thread, carrying exceptions back here instead of raising there."""
