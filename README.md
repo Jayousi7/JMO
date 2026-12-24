@@ -65,5 +65,6 @@ box opens your chat, tasks, notes, alarms and settings.
 - Score a chat model: `python tools/score_model.py` (`--app ollama` for Ollama)
 - Redraw the sprites: `python tools/make_sprites.py`, and the picture above:
   `python tools/make_gif.py`
+- Try things on separate data: `python -m jmo --data <folder>`
 - Custom skin: a folder with `skin.json` and its sheet; start with `python -m jmo --skin <folder>`.
   Optional outfits are see-through sheets with the same layout, listed under `outfits`.

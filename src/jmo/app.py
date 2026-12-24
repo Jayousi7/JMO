@@ -72,11 +72,13 @@ def build_menu(pet: PetWindow, desk: Desk, quit_app) -> QMenu:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="jmo")
     parser.add_argument("--skin", type=Path, default=DEFAULT_SKIN, help="skin folder to use")
+    parser.add_argument("--data", type=Path, help="folder for your notes and settings")
     parser.add_argument("--toggle", action="store_true",
                         help="open or close the bar of the JMO that is already running")
     args = parser.parse_args()
+    folder = data_dir(args.data)
     if args.toggle:
-        if send_toggle(data_dir()):
+        if send_toggle(folder):
             return 0
         print("JMO is not running.", file=sys.stderr)
         return 1
@@ -85,7 +87,6 @@ def main() -> int:
     app.setApplicationName("JMO")
     app.setQuitOnLastWindowClosed(False)
 
-    folder = data_dir()
     lock = QLockFile(str(folder / "jmo.lock"))
     lock.setStaleLockTime(0)
     if not lock.tryLock(100):

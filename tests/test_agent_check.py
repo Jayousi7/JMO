@@ -271,3 +271,13 @@ def test_a_task_due_on_the_wrong_day_is_fixed():
     assert arguments == call | {"due": datetime(2026, 2, 4, 23, 59)} and "2026-02-04" in note
     say = "write up Wednesday's meeting"
     assert Checker(say).review("task_add", call, NOW) == (call, "")
+
+
+def test_moving_a_task_gets_the_right_day_too():
+    call = {"id": 2, "due": datetime(2026, 2, 1, 12, 0)}
+    fixed, note = Checker("push Marta's invoice to tomorrow noon").review("task_update", call, NOW)
+    assert fixed == {"id": 2, "due": datetime(2026, 1, 31, 12, 0)} and "2026-01-31" in note
+    for say in ("push it to noon", "rename the one about the exam tomorrow"):
+        assert Checker(say).review("task_update", call, NOW) == (call, "")
+    renamed = {"id": 2, "title": "x"}
+    assert Checker("call it x tomorrow at 5").review("task_update", renamed, NOW) == (renamed, "")

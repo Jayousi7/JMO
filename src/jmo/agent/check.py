@@ -128,8 +128,10 @@ class Checker:
                 repeat = f"The user said {_say(day)}, so it was saved for that date."
             arguments, label = self._label(arguments)
             return arguments, " ".join(filter(None, (repeat, label)))
-        if name == "task_add":
-            arguments, repeat = self._task_repeat(arguments)
+        if name in ("task_add", "task_update"):
+            repeat = ""
+            if name == "task_add":
+                arguments, repeat = self._task_repeat(arguments)
             due = arguments.get("due")
             if due and (day := self._right_day(due.date(), f"{due:%H:%M}", now)):
                 arguments = arguments | {"due": datetime.combine(day, due.time())}

@@ -8,7 +8,10 @@ from pathlib import Path
 from platformdirs import user_data_path
 
 
-def data_dir() -> Path:
+def data_dir(chosen: Path | None = None) -> Path:
+    if chosen:
+        chosen.mkdir(parents=True, exist_ok=True)
+        return chosen.resolve()
     return user_data_path("jmo", appauthor=False, ensure_exists=True)
 
 
