@@ -80,3 +80,8 @@ You need Python 3.12 or newer.
 Every push is tested on Windows and Linux. To publish a version, raise `version` in
 `pyproject.toml` and push a tag such as `v0.1.0`: GitHub then builds the installer and the AppImage,
 starts both once, and puts them on the download page.
+
+## License
+
+[MIT](LICENSE). The downloads also contain work by others, listed in
+[THIRD-PARTY.txt](packaging/THIRD-PARTY.txt).

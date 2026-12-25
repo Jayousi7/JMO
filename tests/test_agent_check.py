@@ -31,6 +31,18 @@ def test_one_named_day_becomes_one_date(say, time, day, expected):
     assert expected.isoformat() in note and "does not repeat" in note
 
 
+def test_several_named_days_become_one_alarm_each():
+    arguments, note = alarm("alarm on Monday and Wednesday at 7, gym", time="07:00",
+                            days=[MON, WED], label="gym")
+    assert arguments == {"time": "07:00", "label": "gym",
+                         "dates": [date(2026, 2, 2), date(2026, 2, 4)]}
+    assert "2026-02-02" in note and "2026-02-04" in note and "also named" not in note
+    # The model may make one call for each day, or forget one.
+    arguments, note = alarm("alarm on Monday and Wednesday at 7, gym", time="07:00", days=[MON],
+                            label="gym")
+    assert arguments["dates"] == [date(2026, 2, 2)] and "also named Wednesday" in note
+
+
 def test_a_date_next_to_the_repeat_is_kept():
     arguments, _ = alarm("alarm on Monday at 7, gym", time="07:00", days=[MON], label="gym",
                          date=date(2026, 2, 2))
@@ -71,9 +83,13 @@ def test_a_date_next_to_the_repeat_is_kept():
     ("set the same alarm on Friday", [FRI]),
     ("move my swim alarm to Friday", [FRI]),
     ("make the alarm Friday instead", [FRI]),
-    # Several days: could be either.
-    ("alarm on Monday and Wednesday at 7", [MON, WED]),
-    ("alarm on Monday and Wednesday at 7", [MON]),
+    # Several days that may be a routine, or not all meant.
+    ("alarm every Monday and Wednesday at 7", [MON, WED]),
+    ("alarm on Mondays and Wednesdays at 7", [MON, WED]),
+    ("alarm Monday, Tuesday, Thursday and Friday at 7", [MON, TUE, THU, FRI]),
+    ("alarm Monday to Friday at 7", [MON, TUE, WED, THU, FRI]),
+    ("alarm on Monday or Wednesday at 7", [MON, WED]),
+    ("Monday and Wednesday at 7", [MON, WED]),
     # The proposed day is not the one in the message.
     ("wake me at 7 the day after Monday", [TUE]),
 ])

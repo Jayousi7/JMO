@@ -52,7 +52,8 @@ def main():
     if sys.platform == "win32":
         args.append(f"--icon={BUILD / 'jmo.ico'}")
     PyInstaller.__main__.run(args)
-    shutil.copy(ROOT / "packaging/THIRD-PARTY.txt", BUILD / "new/JMO")
+    for file in ("LICENSE", "packaging/THIRD-PARTY.txt"):
+        shutil.copy(ROOT / file, BUILD / "new/JMO")
     swap_in(BUILD / "new/JMO", out / "JMO")
     print(f"Built {out / 'JMO'}")
 

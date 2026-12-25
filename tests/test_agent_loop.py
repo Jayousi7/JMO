@@ -337,3 +337,13 @@ def test_the_check_sees_the_messages_before(bench):
     call = [("alarm_add", {"time": "19:00", "days": ["monday"], "label": "bins"})]
     bench.say("Monday at 7pm", call, "Done.")
     assert [a.days for a in bench.alarms.list()] == [[0]]
+
+
+def test_two_named_days_give_two_alarms_that_do_not_repeat(bench):
+    bench.say(
+        "alarm on Monday and Wednesday at 7, gym",
+        [("alarm_add", {"time": "07:00", "days": ["monday", "wednesday"], "label": "gym"})],
+        "Set for both days.",
+    )
+    assert [(a.date, a.days, a.label) for a in bench.alarms.list()] == [
+        ("2026-02-02", [], "gym"), ("2026-02-04", [], "gym")]

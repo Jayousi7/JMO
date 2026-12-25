@@ -95,7 +95,9 @@ _NO_PURPOSE = re.compile(
 _LEFTOVER = re.compile(rf"\b(?:and|then|also|but)\b|[.,;:!?\n]|(?<!\w){_LEAD}", _FLAGS)
 _DANGLING = re.compile(r"\b(?:for|to|the|of|with|about|on|in|at|an?|by|from|until|before|after|than"
                        r"|my|this|next|and|or)$", _FLAGS)
+_NOT_ALL = re.compile(r"\b(?:or|not|except|but|without)\b", _FLAGS)
 MAX_LABEL = 80
+MAX_DAYS = 3
 MAX_MESSAGE = 1000  # a longer one is pasted text, not a plain request
 
 
@@ -121,7 +123,7 @@ class Checker:
             arguments = _one_time(arguments, now)
             arguments, repeat = self._alarm_repeat(arguments, now)
             day = None
-            if "time" in arguments and not arguments.get("days"):
+            if "time" in arguments and not arguments.keys() & {"days", "dates"}:
                 day = self._right_day(arguments.get("date"), arguments["time"], now)
             if day:
                 arguments = arguments | {"date": day}
@@ -152,8 +154,9 @@ class Checker:
         clear = bool(_REQUEST.search(self._text)) and not _says_repeat(self._context[-2:])
         if not named and not _ENGLISH.search(self._text):
             return arguments, ""
-        # Several days may well mean every week; asked again, the model never changes its mind.
-        if len(named) > 1 or named and set(days) != named:
+        if len(named) > 1:
+            return self._each_day_once(arguments, named, now) if clear else (arguments, "")
+        if named and set(days) != named:
             return arguments, ""
         if clear and named and not _OTHER_DATE.search(self._text):
             day = arguments.get("date") or _next(days[0], arguments["time"], self._text, now)
@@ -169,6 +172,23 @@ class Checker:
             "the same call again.",
         )
         return arguments, ""
+
+    def _each_day_once(
+        self, arguments: dict[str, Any], named: set[int], now: datetime
+    ) -> tuple[dict[str, Any], str]:
+        """'Monday and Wednesday at 7' is one alarm for each day. More days sound like a routine."""
+        days = arguments["days"]
+        unsure = _OTHER_DATE.search(self._text) or _NOT_ALL.search(self._text)
+        if len(named) > MAX_DAYS or not set(days) <= named or unsure:
+            return arguments, ""
+        dates = sorted(_next(day, arguments["time"], self._text, now) for day in days)
+        note = (f"The user did not say that it repeats, so this was saved once for each of: "
+                f"{', '.join(map(_say, dates))}.")
+        if missed := named - set(days):
+            names = " and ".join(DAYS[day].capitalize() for day in sorted(missed))
+            note += f" They also named {names}: add that alarm too, unless you already did."
+        kept = {key: value for key, value in arguments.items() if key not in ("days", "date")}
+        return kept | {"dates": dates}, note
 
     def _task_repeat(self, arguments: dict[str, Any]) -> tuple[dict[str, Any], str]:
         if arguments.get("repeat") in (None, "none") or self._may_repeat():

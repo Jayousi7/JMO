@@ -560,7 +560,11 @@ class ToolRegistry:
         label: str = "",
         date: date | None = None,
         days: list[int] | None = None,
+        dates: list[date] | None = None,
     ) -> Any:
+        """dates is not offered to the model: Checker uses it for one alarm on each day."""
+        if dates:
+            return [self._alarm_add(time, label=label, date=day) for day in dates]
         if (time is None) == (in_minutes is None):
             raise ToolError("alarm_add: give exactly one of time or in_minutes")
         if date and days:
